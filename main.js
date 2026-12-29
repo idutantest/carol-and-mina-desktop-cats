@@ -424,7 +424,7 @@ const MENU_RO = {
   'Quiet hours': 'Ore de liniște', 'Night (22:00-08:00)': 'Noaptea (22:00-08:00)', 'Work hours (09:00-17:00)': 'Program de lucru (09:00-17:00)',
   'Accessories': 'Accesorii', 'None': 'Niciunul', 'Bow': 'Fundiță', 'Collar with bell': 'Zgardă cu clopoțel', 'Hat': 'Pălărie', 'Holiday (auto)': 'Sărbători (automat)',
   'Check for updates': 'Verifică actualizări',
-  'Settings…': 'Setări…', 'Add a cat…': 'Adaugă o pisică…', 'All cats': 'Toate pisicile', 'Remove this cat…': 'Scoate această pisică…',
+  'Settings…': 'Setări…', 'Add a cat…': 'Adaugă o pisică…', 'All cats': 'Toate pisicile', 'Remove this cat…': 'Scoate această pisică…', 'Remove a cat…': 'Scoate o pisică…',
 };
 const MENU_ES = {
   'Open care card': 'Abrir ficha', 'Pet / give love': 'Acariciar', 'Come here (to my cursor)': 'Ven aquí (a mi cursor)', 'Follow me around': 'Sígueme',
@@ -442,7 +442,7 @@ const MENU_ES = {
   'Accessories': 'Accesorios', 'None': 'Ninguno', 'Bow': 'Lazo', 'Collar with bell': 'Collar con cascabel', 'Hat': 'Sombrero', 'Holiday (auto)': 'Fiestas (auto)',
   'Show energy battery': 'Mostrar batería de energía', 'Display': 'Pantalla', 'Start automatically when I log in': 'Iniciar al iniciar sesión',
   'Check for updates': 'Buscar actualizaciones', 'Quit': 'Salir',
-  'Settings…': 'Ajustes…', 'Add a cat…': 'Añadir una gata…', 'All cats': 'Todas las gatas', 'Remove this cat…': 'Quitar esta gata…',
+  'Settings…': 'Ajustes…', 'Add a cat…': 'Añadir una gata…', 'All cats': 'Todas las gatas', 'Remove this cat…': 'Quitar esta gata…', 'Remove a cat…': 'Quitar una gata…',
 };
 const MENU_FR = {
   'Open care card': 'Ouvrir la fiche', 'Pet / give love': 'Caresser', 'Come here (to my cursor)': 'Viens ici (vers mon curseur)', 'Follow me around': 'Suis-moi',
@@ -460,7 +460,7 @@ const MENU_FR = {
   'Accessories': 'Accessoires', 'None': 'Aucun', 'Bow': 'Nœud', 'Collar with bell': 'Collier à clochette', 'Hat': 'Chapeau', 'Holiday (auto)': 'Fêtes (auto)',
   'Show energy battery': "Afficher la batterie d'énergie", 'Display': 'Écran', 'Start automatically when I log in': "Démarrer à l'ouverture de session",
   'Check for updates': 'Vérifier les mises à jour', 'Quit': 'Quitter',
-  'Settings…': 'Réglages…', 'Add a cat…': 'Ajouter une chatte…', 'All cats': 'Toutes les chattes', 'Remove this cat…': 'Retirer cette chatte…',
+  'Settings…': 'Réglages…', 'Add a cat…': 'Ajouter une chatte…', 'All cats': 'Toutes les chattes', 'Remove this cat…': 'Retirer cette chatte…', 'Remove a cat…': 'Retirer une chatte…',
 };
 const MENU_DE = {
   'Open care card': 'Pflegekarte öffnen', 'Pet / give love': 'Streicheln', 'Come here (to my cursor)': 'Komm her (zu meinem Cursor)', 'Follow me around': 'Folge mir',
@@ -478,7 +478,7 @@ const MENU_DE = {
   'Accessories': 'Accessoires', 'None': 'Keine', 'Bow': 'Schleife', 'Collar with bell': 'Halsband mit Glöckchen', 'Hat': 'Hut', 'Holiday (auto)': 'Feiertage (auto)',
   'Show energy battery': 'Energiebatterie anzeigen', 'Display': 'Bildschirm', 'Start automatically when I log in': 'Automatisch bei Anmeldung starten',
   'Check for updates': 'Nach Updates suchen', 'Quit': 'Beenden',
-  'Settings…': 'Einstellungen…', 'Add a cat…': 'Katze hinzufügen…', 'All cats': 'Alle Katzen', 'Remove this cat…': 'Diese Katze entfernen…',
+  'Settings…': 'Einstellungen…', 'Add a cat…': 'Katze hinzufügen…', 'All cats': 'Alle Katzen', 'Remove this cat…': 'Diese Katze entfernen…', 'Remove a cat…': 'Eine Katze entfernen…',
 };
 const MENUS = { ro: MENU_RO, es: MENU_ES, fr: MENU_FR, de: MENU_DE };
 function trMenu(items, parent) {
@@ -544,6 +544,7 @@ function buildMenu(catId) {
       ...settings.profiles.filter(p => p.enabled).map(p => (
         { label: `Care card: ${p.name}`, click: () => sendCmd({ cmd: 'action', cat: p.uid, action: 'card' }) })),
       { label: 'Add a cat…', click: () => openSettings('add') },
+      ...((settings.profiles || []).length > 1 ? [{ label: 'Remove a cat…', submenu: settings.profiles.map(p => ({ label: p.name, click: () => removeCat(p.uid) })) }] : []),
       { type: 'separator' },
       feed, play,
       { label: 'Put the toys away', click: all('removeball') },
