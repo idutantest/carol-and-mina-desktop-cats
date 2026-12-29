@@ -1310,7 +1310,7 @@ function dropTreat(forCat) {
   const c = forCat || pick(world.cats);
   const x = cursor.inside && !forCat ? clamp(cursor.x, minX(), maxX()) : clamp((c ? c.x : L.wa.x + L.wa.w / 2) + rnd(-120, 120) * S.size, minX(), maxX());
   const y = cursor.inside && !forCat ? Math.min(cursor.y, floorY() - 60) : floorY() - rnd(260, 380) * S.size;
-  const tr = { x, y, vy: 0, landed: false, age: 0, by: null };
+  const tr = { x, y, vy: 0, landed: false, age: 0, by: null, shape: pick(['fish', 'fish', 'star', 'heart']), col: pick(TREAT_COLS), rot: rnd(-0.5, 0.5), vr: rnd(-2.2, 2.2) };
   world.treats.push(tr);
   // the closest awake cat wants it most, the other one comes too
   const cats = [...world.cats].filter(k => !k.held).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x));
@@ -1329,7 +1329,7 @@ function updateToys(dt) {
   const s = S.size, now = performance.now();
   for (const tr of world.treats) {
     tr.age += dt;
-    if (!tr.landed) { tr.vy += 1600 * s * dt; tr.y += tr.vy * dt; if (tr.y >= floorY() - 6 * s) { tr.y = floorY() - 6 * s; tr.landed = true; spawnDust(tr.x, floorY(), s * 0.6); } }
+    if (!tr.landed) { tr.vy += 1600 * s * dt; tr.y += tr.vy * dt; tr.rot = (tr.rot || 0) + (tr.vr || 0) * dt; if (tr.y >= floorY() - 6 * s) { tr.y = floorY() - 6 * s; tr.landed = true; tr.rot = Math.round(tr.rot / Math.PI) * Math.PI + rnd(-0.15, 0.15); spawnDust(tr.x, floorY(), s * 0.6); } }
   }
   world.treats = world.treats.filter(t => t.age < 40);
   for (const key of ['bowl', 'water']) { const b = world[key]; if (b && b.food <= 0) { b.emptyT = (b.emptyT < 0 ? 0 : b.emptyT) + dt; if (b.emptyT > 8) world[key] = null; } }
@@ -1570,7 +1570,7 @@ function updateGame(dt) {
   g.next -= dt;
   if (g.next <= 0) {
     g.next = 1.2;
-    const trt = { x: rnd(minX() + 40, maxX() - 40), y: floorY() - rnd(280, 420) * S.size, vy: 0, landed: false, age: 0, by: null, game: true };
+    const trt = { x: rnd(minX() + 40, maxX() - 40), y: floorY() - rnd(280, 420) * S.size, vy: 0, landed: false, age: 0, by: null, game: true, shape: pick(['fish', 'fish', 'star', 'heart']), col: pick(TREAT_COLS), rot: rnd(-0.5, 0.5), vr: rnd(-2.2, 2.2) };
     world.treats.push(trt);
     const cats = [...world.cats].filter(k => !k.held && !k.sleeping).sort((a, b) => Math.abs(a.x - trt.x) - Math.abs(b.x - trt.x));
     const c = cats.find(k => k.prio <= 2 && !k.gameTarget) || cats[0];
@@ -1629,13 +1629,53 @@ function drawGameHUD(dirty) {
   dirty.push({ x: x - 6, y: y - 6, w: tw + 36, h: 42 });
 }
 
+const TREAT_COLS = [ ['#e8912d', '#b96a1c'], ['#f0b84a', '#c78f2c'], ['#d97b2f', '#a85a1e'], ['#e8c877', '#bd9a4a'] ];
+function drawTreat(tr, s) { // baked biscuit: fish, star or heart, like real cat treats
+  const [fill, edge] = tr.col || TREAT_COLS[0];
+  const u = 13 * s; // half-width
+  ctx.save();
+  ctx.globalAlpha = clamp((40 - tr.age) / 2, 0, 1);
+  ctx.translate(tr.x, tr.y); ctx.rotate(tr.rot || 0);
+  ctx.fillStyle = 'rgba(0,0,0,.15)'; ctx.beginPath(); ctx.ellipse(0, u * 0.72, u * 0.95, u * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = Math.max(1.2, 1.6 * s); ctx.strokeStyle = edge; ctx.fillStyle = fill; ctx.lineJoin = 'round';
+  const shape = tr.shape || 'fish';
+  ctx.beginPath();
+  if (shape === 'star') {
+    for (let i = 0; i < 10; i++) { const r = i % 2 ? u * 0.52 : u * 0.98, a = -Math.PI / 2 + i * Math.PI / 5; const X = Math.cos(a) * r, Y = Math.sin(a) * r * 0.92; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }
+    ctx.closePath();
+  } else if (shape === 'heart') {
+    ctx.moveTo(0, u * 0.85);
+    ctx.bezierCurveTo(-u * 1.25, u * 0.05, -u * 0.72, -u * 0.95, 0, -u * 0.32);
+    ctx.bezierCurveTo(u * 0.72, -u * 0.95, u * 1.25, u * 0.05, 0, u * 0.85);
+  } else { // fish, head left, tail right
+    ctx.moveTo(-u, 0);
+    ctx.quadraticCurveTo(-u * 0.35, -u * 0.78, u * 0.42, -u * 0.42);
+    ctx.lineTo(u * 1.02, -u * 0.78); ctx.quadraticCurveTo(u * 0.82, 0, u * 1.02, u * 0.78);
+    ctx.lineTo(u * 0.42, u * 0.42);
+    ctx.quadraticCurveTo(-u * 0.35, u * 0.78, -u, 0);
+  }
+  ctx.fill(); ctx.stroke();
+  // baked shading + details
+  ctx.globalAlpha *= 0.35; ctx.fillStyle = '#fff3d6';
+  ctx.beginPath(); ctx.ellipse(-u * 0.3, -u * 0.34, u * 0.5, u * 0.2, -0.4, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha /= 0.35;
+  ctx.strokeStyle = edge; ctx.lineWidth = Math.max(1, 1.2 * s);
+  if (shape === 'fish') {
+    ctx.beginPath(); ctx.arc(-u * 0.38, 0, u * 0.34, -1.1, 1.1); ctx.stroke(); // gill
+    for (const dx of [-0.02, 0.26]) { ctx.beginPath(); ctx.arc(u * dx, 0, u * 0.3, -1.2, 1.2); ctx.stroke(); } // scales
+    ctx.fillStyle = edge; ctx.beginPath(); ctx.arc(-u * 0.68, -u * 0.16, Math.max(1.1, 1.5 * s), 0, Math.PI * 2); ctx.fill(); // eye
+  } else if (shape === 'star') {
+    ctx.fillStyle = edge;
+    for (const [dx, dy] of [[0, -0.45], [-0.42, 0.18], [0.42, 0.18], [0, 0.42]]) { ctx.beginPath(); ctx.arc(u * dx, u * dy, Math.max(0.9, 1.2 * s), 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.restore();
+}
 function drawToys(dirty) {
   const s = S.size; const px = Math.max(3, Math.round(3.6 * s)), spx = Math.max(2, Math.round(3 * s));
   for (const b of [world.bowl, world.water]) { if (b) dirty.push(drawBowl(b, s)); }
   for (const tr of world.treats) {
-    const w = FISH[0].length * spx, h = FISH.length * spx; const x = Math.round(tr.x - w / 2), y = Math.round(tr.y - h / 2);
-    drawBits(FISH, FISHPAL, x, y, spx, clamp((40 - tr.age) / 2, 0, 1));
-    dirty.push({ x: x - 4, y: y - 30, w: w + 8, h: h + 60 });
+    drawTreat(tr, s);
+    dirty.push({ x: tr.x - 24 * s, y: tr.y - 40 * s, w: 48 * s, h: 80 * s });
   }
   const lz = world.laser;
   if (lz && lz.kind === 'mouse') {
