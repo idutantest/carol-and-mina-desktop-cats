@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.1.1
+
+- Diagnostic log (`app.log` in the app data folder): start line, per-minute
+  heartbeat with each cat's position/activity, renderer errors. New
+  "Open logs folder" item in the app menu.
+- The update notice is now sticky for 30 seconds and cannot be overwritten
+  by play chatter: one cat announces the new version, the other says where
+  to update (Menu → ⬆ Update).
+
 ## 3.1.0
 
 - Carol and Mina are now labelled by their breed — Persian — in the breed gallery and care card, with Persian breed details in their bios and calmer, Persian-like traits.
