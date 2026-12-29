@@ -7,6 +7,18 @@ the window only becomes clickable while your mouse is directly over a cat.
 
 ![Carol and Mina on the desktop, with Mina's care card open](docs/preview.png)
 
+## Download
+Ready-made apps, no Node.js needed — pick your platform:
+
+* **Windows:** [Carol.and.Mina.1.7.0.exe](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v1.7.0/Carol.and.Mina.1.7.0.exe) (portable)
+* **macOS Apple Silicon:** [Carol.and.Mina-1.7.0-arm64-mac.zip](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v1.7.0/Carol.and.Mina-1.7.0-arm64-mac.zip)
+* **macOS Intel:** [Carol.and.Mina-1.7.0-mac.zip](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v1.7.0/Carol.and.Mina-1.7.0-mac.zip)
+* **Linux:** [Carol.and.Mina-1.7.0.AppImage](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v1.7.0/Carol.and.Mina-1.7.0.AppImage)
+
+All versions are on the [Releases page](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/latest).
+Install steps per platform are at the bottom of this README
+([Prebuilt apps](#prebuilt-apps-if-you-downloaded-them)).
+
 **Configurable in English and Română** — switch any time from the menu
 (*Language / Limbă*): menus, care card, status lines and speech bubbles all follow.
 
@@ -61,12 +73,6 @@ the window only becomes clickable while your mouse is directly over a cat.
 
 **Jump & high five** — tricks in action.
 ![Mina mid-jump while Carol gives a high five](docs/screenshot-jump.png)
-
-## Download
-Ready-made apps for Windows, macOS and Linux are on the
-[Releases page](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/latest) —
-no Node.js needed. Install steps per platform are at the bottom of this README
-([Prebuilt apps](#prebuilt-apps-if-you-downloaded-them)).
 
 ## Run it (from source)
 Needs [Node.js](https://nodejs.org) (LTS) once.
