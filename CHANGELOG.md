@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.0
+
+- Carol and Mina are now labelled by their breed — Persian — in the breed gallery and care card, with Persian breed details in their bios and calmer, Persian-like traits.
+
 ## 3.0.0
 
 - **Add cats by breed** — 8 new breeds join Carol and Mina: Russian Blue,
