@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('deskpet', {
   setInteractive: v => ipcRenderer.send('set-interactive', !!v),
   contextMenu: (catId, x, y) => ipcRenderer.send('context-menu', catId, x, y),
   quit: () => ipcRenderer.send('quit'),
+  log: msg => ipcRenderer.send('log', String(msg)),
   setSettings: patch => ipcRenderer.send('settings-patch', patch),
   setFocusable: v => ipcRenderer.send('set-focusable', !!v),
 });

@@ -112,6 +112,13 @@ function syncLegacy() {
   settings.names = {};
   for (const p of settings.profiles) settings.names[p.uid] = p.name;
 }
+function logLine(msg) {
+  try {
+    const f = path.join(app.getPath('userData'), 'app.log');
+    fs.appendFileSync(f, new Date().toISOString() + ' ' + String(msg).slice(0, 500) + '\n');
+    const st = fs.statSync(f); if (st.size > 512 * 1024) fs.writeFileSync(f, '');
+  } catch {}
+}
 function loadSettings() {
   try {
     const raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
@@ -425,7 +432,7 @@ const MENU_RO = {
   'Quiet hours': 'Ore de liniște', 'Night (22:00-08:00)': 'Noaptea (22:00-08:00)', 'Work hours (09:00-17:00)': 'Program de lucru (09:00-17:00)',
   'Accessories': 'Accesorii', 'None': 'Niciunul', 'Bow': 'Fundiță', 'Collar with bell': 'Zgardă cu clopoțel', 'Hat': 'Pălărie', 'Holiday (auto)': 'Sărbători (automat)',
   'Check for updates': 'Verifică actualizări',
-  'Settings…': 'Setări…', 'Add a cat…': 'Adaugă o pisică…', 'All cats': 'Toate pisicile', 'Remove this cat…': 'Scoate această pisică…', 'Remove a cat…': 'Scoate o pisică…', 'Language': 'Limbă',
+  'Settings…': 'Setări…', 'Add a cat…': 'Adaugă o pisică…', 'All cats': 'Toate pisicile', 'Remove this cat…': 'Scoate această pisică…', 'Remove a cat…': 'Scoate o pisică…', 'Language': 'Limbă', 'Open logs folder': 'Deschide folderul cu log-uri',
 };
 const MENU_ES = {
   'Open care card': 'Abrir ficha', 'Pet / give love': 'Acariciar', 'Come here (to my cursor)': 'Ven aquí (a mi cursor)', 'Follow me around': 'Sígueme',
@@ -558,6 +565,7 @@ function buildMenu(catId) {
       hideShow,
       ...(updateInfo ? [{ label: `⬆ Update available: v${updateInfo.version}`, click: () => shell.openExternal(updateInfo.url) }] : []),
       { label: 'Check for updates', click: () => checkForUpdates() },
+      { label: 'Open logs folder', click: () => shell.openPath(app.getPath('userData')) },
       { label: 'Version ' + app.getVersion(), enabled: false },
       { label: 'Quit', click: () => app.quit() },
     );
@@ -605,6 +613,7 @@ ipcMain.on('context-menu', (_e, catId, cx, cy) => {
   } else menu.popup({ window: win });
 });
 ipcMain.on('quit', () => app.quit());
+ipcMain.on('log', (_e, msg) => logLine(msg));
 ipcMain.on('open-settings', (_e, section) => openSettings(typeof section === 'string' ? section : null));
 ipcMain.on('settings-patch', (_e, patch) => {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return;
@@ -647,7 +656,7 @@ ipcMain.on('set-focusable', (_e, v) => {
 });
 
 // ---------- lifecycle ----------
-app.whenReady().then(() => {
+app.whenReady().then(() => { logLine('start v' + app.getVersion());
   try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); fs.writeFileSync(pidFile(), String(process.pid)); } catch (e) { /* ignore */ }
   if (isMac && app.dock) app.dock.hide();
   loadSettings();

@@ -4,7 +4,7 @@
 (() => {
 'use strict';
 const api = window.deskpet || {
-  onInit() {}, onLayout() {}, onCursor() {}, onSettings() {}, onCmd() {}, setInteractive() {}, contextMenu() {}, quit() {}, setSettings() {}, setFocusable() {},
+  onInit() {}, onLayout() {}, onCursor() {}, onSettings() {}, onCmd() {}, setInteractive() {}, contextMenu() {}, quit() {}, setSettings() {}, setFocusable() {}, log() {}, openSettings() {}, onSettingsSection() {},
 };
 const META = window.PET_META;
 const canvas = document.getElementById('c');
@@ -2094,5 +2094,8 @@ async function renderSound(kind, id = 'carol') {
   [AC, master] = keep;
   const buf = await off.startRendering(); return Array.from(buf.getChannelData(0));
 }
-window.__pets = { renderSound, sound, clipBuf, world, doAction, openCard, closeCard, card, cursor, S: () => S, L: () => L, ready: () => ready, Cat, quietNow, accessoryNow, journal: () => journal, startGame, spawnBox, spawnScratch, profiles: () => profilesList(), breeds: BREEDS, breedOf, profileOf, id2name, syncCats, toyAt };
+window.addEventListener('error', e => api.log('renderer error: ' + (e.message || e.type)));
+  window.addEventListener('unhandledrejection', e => api.log('renderer rejection: ' + (e.reason && e.reason.message || e.reason)));
+  setInterval(() => api.log('heartbeat ' + world.cats.map(c => c.id + '@' + Math.round(c.x) + ':' + c.act).join(' ') + ' hidden=' + document.hidden), 60000);
+  window.__pets = { renderSound, sound, clipBuf, world, doAction, openCard, closeCard, card, cursor, S: () => S, L: () => L, ready: () => ready, Cat, quietNow, accessoryNow, journal: () => journal, startGame, spawnBox, spawnScratch, profiles: () => profilesList(), breeds: BREEDS, breedOf, profileOf, id2name, syncCats, toyAt };
 })();
