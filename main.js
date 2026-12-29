@@ -425,7 +425,7 @@ const MENU_RO = {
   'Quiet hours': 'Ore de liniște', 'Night (22:00-08:00)': 'Noaptea (22:00-08:00)', 'Work hours (09:00-17:00)': 'Program de lucru (09:00-17:00)',
   'Accessories': 'Accesorii', 'None': 'Niciunul', 'Bow': 'Fundiță', 'Collar with bell': 'Zgardă cu clopoțel', 'Hat': 'Pălărie', 'Holiday (auto)': 'Sărbători (automat)',
   'Check for updates': 'Verifică actualizări',
-  'Settings…': 'Setări…', 'Add a cat…': 'Adaugă o pisică…', 'All cats': 'Toate pisicile', 'Remove this cat…': 'Scoate această pisică…', 'Remove a cat…': 'Scoate o pisică…',
+  'Settings…': 'Setări…', 'Add a cat…': 'Adaugă o pisică…', 'All cats': 'Toate pisicile', 'Remove this cat…': 'Scoate această pisică…', 'Remove a cat…': 'Scoate o pisică…', 'Language': 'Limbă',
 };
 const MENU_ES = {
   'Open care card': 'Abrir ficha', 'Pet / give love': 'Acariciar', 'Come here (to my cursor)': 'Ven aquí (a mi cursor)', 'Follow me around': 'Sígueme',
@@ -443,7 +443,7 @@ const MENU_ES = {
   'Accessories': 'Accesorios', 'None': 'Ninguno', 'Bow': 'Lazo', 'Collar with bell': 'Collar con cascabel', 'Hat': 'Sombrero', 'Holiday (auto)': 'Fiestas (auto)',
   'Show energy battery': 'Mostrar batería de energía', 'Display': 'Pantalla', 'Start automatically when I log in': 'Iniciar al iniciar sesión',
   'Check for updates': 'Buscar actualizaciones', 'Quit': 'Salir',
-  'Settings…': 'Ajustes…', 'Add a cat…': 'Añadir una gata…', 'All cats': 'Todas las gatas', 'Remove this cat…': 'Quitar esta gata…', 'Remove a cat…': 'Quitar una gata…',
+  'Settings…': 'Ajustes…', 'Add a cat…': 'Añadir una gata…', 'All cats': 'Todas las gatas', 'Remove this cat…': 'Quitar esta gata…', 'Remove a cat…': 'Quitar una gata…', 'Language': 'Idioma',
 };
 const MENU_FR = {
   'Open care card': 'Ouvrir la fiche', 'Pet / give love': 'Caresser', 'Come here (to my cursor)': 'Viens ici (vers mon curseur)', 'Follow me around': 'Suis-moi',
@@ -461,7 +461,7 @@ const MENU_FR = {
   'Accessories': 'Accessoires', 'None': 'Aucun', 'Bow': 'Nœud', 'Collar with bell': 'Collier à clochette', 'Hat': 'Chapeau', 'Holiday (auto)': 'Fêtes (auto)',
   'Show energy battery': "Afficher la batterie d'énergie", 'Display': 'Écran', 'Start automatically when I log in': "Démarrer à l'ouverture de session",
   'Check for updates': 'Vérifier les mises à jour', 'Quit': 'Quitter',
-  'Settings…': 'Réglages…', 'Add a cat…': 'Ajouter une chatte…', 'All cats': 'Toutes les chattes', 'Remove this cat…': 'Retirer cette chatte…', 'Remove a cat…': 'Retirer une chatte…',
+  'Settings…': 'Réglages…', 'Add a cat…': 'Ajouter une chatte…', 'All cats': 'Toutes les chattes', 'Remove this cat…': 'Retirer cette chatte…', 'Remove a cat…': 'Retirer une chatte…', 'Language': 'Langue',
 };
 const MENU_DE = {
   'Open care card': 'Pflegekarte öffnen', 'Pet / give love': 'Streicheln', 'Come here (to my cursor)': 'Komm her (zu meinem Cursor)', 'Follow me around': 'Folge mir',
@@ -479,7 +479,7 @@ const MENU_DE = {
   'Accessories': 'Accessoires', 'None': 'Keine', 'Bow': 'Schleife', 'Collar with bell': 'Halsband mit Glöckchen', 'Hat': 'Hut', 'Holiday (auto)': 'Feiertage (auto)',
   'Show energy battery': 'Energiebatterie anzeigen', 'Display': 'Bildschirm', 'Start automatically when I log in': 'Automatisch bei Anmeldung starten',
   'Check for updates': 'Nach Updates suchen', 'Quit': 'Beenden',
-  'Settings…': 'Einstellungen…', 'Add a cat…': 'Katze hinzufügen…', 'All cats': 'Alle Katzen', 'Remove this cat…': 'Diese Katze entfernen…', 'Remove a cat…': 'Eine Katze entfernen…',
+  'Settings…': 'Einstellungen…', 'Add a cat…': 'Katze hinzufügen…', 'All cats': 'Alle Katzen', 'Remove this cat…': 'Diese Katze entfernen…', 'Remove a cat…': 'Eine Katze entfernen…', 'Language': 'Sprache',
 };
 const MENUS = { ro: MENU_RO, es: MENU_ES, fr: MENU_FR, de: MENU_DE };
 function trMenu(items, parent) {
@@ -524,6 +524,8 @@ function buildMenu(catId) {
     { label: 'Scratching post', click: all('scratch') },
     { label: 'Treat-catching game (30s)', click: all('game') },
   ] };
+  const langMenu = { label: 'Language', submenu: [['en', 'English'], ['ro', 'Română'], ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch']]
+    .map(([code, label]) => ({ label, type: 'radio', checked: settings.lang === code, click: () => applySettings({ lang: code }) })) };
   const hideShow = { label: settings.visible ? 'Hide cats  (Ctrl/Cmd+Alt+P)' : 'Show cats  (Ctrl/Cmd+Alt+P)', click: toggleVisible };
   if (catId) {
     tpl.push(
@@ -536,6 +538,7 @@ function buildMenu(catId) {
       { label: 'Put the toys away', click: all('removeball') },
       { type: 'separator' },
       { label: 'Settings…', click: () => openSettings() },
+      langMenu,
       hideShow,
       { label: 'Quit', click: () => app.quit() },
     );
@@ -551,6 +554,7 @@ function buildMenu(catId) {
       { label: 'Put the toys away', click: all('removeball') },
       { type: 'separator' },
       { label: 'Settings…', click: () => openSettings() },
+      langMenu,
       hideShow,
       ...(updateInfo ? [{ label: `⬆ Update available: v${updateInfo.version}`, click: () => shell.openExternal(updateInfo.url) }] : []),
       { label: 'Check for updates', click: () => checkForUpdates() },
