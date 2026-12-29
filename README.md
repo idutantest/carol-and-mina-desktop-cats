@@ -26,7 +26,7 @@ Install steps per platform are at the bottom of this README
 
 - **13 new breeds** 🐱 — Chartreux, Devon Rex, Egyptian Mau, Exotic Shorthair, German Rex, Havana Brown, Korat, Kurilean Bobtail, LaPerm, Maine Coon (big!), Manx, Munchkin (small!) and Nebelung, each with her own traits and bio, marked **NEW** in Settings. / **13 rase noi** — marcate **NEW** în Setări.
 
-<p align="center"><img src="docs/breeds-v4.png" width="1000" alt="Carol, Mina and 21 breeds"></p>
+<p align="center"><img src="docs/breeds-v4-gallery.png" width="1000" alt="Carol, Mina and 21 breeds"></p>
 
 ## What's new in 3.1.1
 
