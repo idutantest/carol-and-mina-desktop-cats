@@ -146,8 +146,8 @@ function wizHtml() {
     <textarea id="wiz-prompt" rows="6" readonly>${esc(wizPrompt())}</textarea>
     <div class="wiz-btns">
       <button type="button" id="wiz-copy">${esc(wiz.copied ? t('copied') : t('copyPrompt'))}</button>
-      <a href="../assets/sheets/Carol.jpeg" download="Carol-reference.jpeg"><button type="button">${esc(t('dlCarol'))}</button></a>
-      <a href="../assets/sheets/Mina.jpeg" download="Mina-reference.jpeg"><button type="button">${esc(t('dlMina'))}</button></a>
+      <button type="button" id="wiz-dl-carol">${esc(t('dlCarol'))}</button>
+      <button type="button" id="wiz-dl-mina">${esc(t('dlMina'))}</button>
       <a href="https://gemini.google.com" target="_blank" rel="noreferrer"><button type="button">${esc(t('openGemini'))}</button></a>
     </div>`;
   else if (wiz.step === 3) body = `
@@ -381,6 +381,9 @@ app.addEventListener('click', e => {
       const done = () => { wiz.copied = true; render(); };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(wizPrompt()).then(done, () => { ta.select(); document.execCommand('copy'); done(); });
       else { ta.select(); document.execCommand('copy'); done(); }
+    } else if (wizBtn.id === 'wiz-dl-carol' || wizBtn.id === 'wiz-dl-mina') {
+      const which = wizBtn.id.endsWith('mina') ? 'mina' : 'carol';
+      if (api.saveReference) api.saveReference(which).then(r => { if (r && !r.ok && !r.cancelled) alert(r.error || 'Save failed'); });
     } else if (wizBtn.id === 'wiz-save' && wiz.sprites && wiz.name.trim()) {
       const list = profiles();
       if (list.length >= 12) return;

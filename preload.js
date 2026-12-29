@@ -14,5 +14,6 @@ contextBridge.exposeInMainWorld('deskpet', {
   quit: () => ipcRenderer.send('quit'),
   log: msg => ipcRenderer.send('log', String(msg)),
   setSettings: patch => ipcRenderer.send('settings-patch', patch),
+  saveReference: which => ipcRenderer.invoke('save-reference', which),
   setFocusable: v => ipcRenderer.send('set-focusable', !!v),
 });

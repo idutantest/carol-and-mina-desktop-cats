@@ -616,6 +616,20 @@ function createTray() {
 }
 
 // ---------- IPC ----------
+
+ipcMain.handle('save-reference', async (_e, which) => {
+  const name = which === 'mina' ? 'Mina' : 'Carol';
+  try {
+    const src = path.join(__dirname, 'assets', 'sheets', name + '.jpeg');
+    const data = fs.readFileSync(src);
+    const r = await dialog.showSaveDialog(settingsWin, { defaultPath: name + '-reference.jpeg', filters: [{ name: 'JPEG', extensions: ['jpeg', 'jpg'] }] });
+    if (r.canceled || !r.filePath) { logLine('save-reference cancelled ' + name); return { ok: false, cancelled: true }; }
+    fs.writeFileSync(r.filePath, data);
+    logLine('save-reference saved ' + name + ' -> ' + r.filePath);
+    return { ok: true, path: r.filePath };
+  } catch (err) { logLine('save-reference error ' + name + ': ' + err.message); return { ok: false, error: err.message }; }
+});
+
 ipcMain.on('set-interactive', (_e, on) => {
   if (!win || win.isDestroyed() || on === interactive) return;
   interactive = on;

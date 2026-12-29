@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.0.1
+- Fixed downloading the Carol/Mina reference sheets in the Create your own cat wizard: native Save dialog, file written where you choose, result logged to app.log.
+
 ## 4.0.0
 
 - **Create your own cat** — guided pack in Settings: add at least 8 photos
