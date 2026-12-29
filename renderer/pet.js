@@ -1070,15 +1070,18 @@ function addParticle(type, x, y) {
   if (type === 'drop') { p.vx = rnd(-6, 6); p.vy = rnd(5, 25); p.max = 0.45; }
   world.particles.push(p);
 }
-function say(cat, text, life) {
+function say(cat, text, life, sticky) {
   if (quietNow()) return; // quiet hours: no bubbles, no sounds
+  // A sticky bubble (update notice) is never overwritten by play chatter.
+  if (!sticky && world.particles.some(p => p.type === 'say' && p.sticky && p.cat === cat)) return;
+  if (sticky) world.particles = world.particles.filter(p => !(p.type === 'say' && p.cat === cat));
   sound(cat, soundForText(text));
   const shown = (S.phrases && S.phrases.includes(text)) ? text : tr(text);
-  world.particles.push({ type: 'say', text: shown, cat, x: cat.x, y: cat.y - cat.h - 6 * cat.s, vx: 0, vy: -6, life: 0, max: life || 2.4 });
+  world.particles.push({ type: 'say', text: shown, cat, sticky: !!sticky, x: cat.x, y: cat.y - cat.h - 6 * cat.s, vx: 0, vy: sticky ? 0 : -6, life: 0, max: life || 2.4 });
 }
 function spawnDust(x, y, s) { for (let i = 0; i < 4; i++) world.particles.push({ type: 'dust', x: x + rnd(-20, 20) * s, y: y - 2, vx: rnd(-40, 40), vy: -rnd(8, 24), life: 0, max: 0.45 }); }
 function updateParticles(dt) {
-  for (const p of world.particles) { p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.type === 'crumb' || p.type === 'drop') p.vy += 300 * dt; if (p.type === 'heart' || p.type === 'z') p.vx += Math.sin(p.life * 6) * 20 * dt; }
+  for (const p of world.particles) { p.life += dt; if (p.sticky && p.cat) { p.x = p.cat.x; p.y = p.cat.y - p.cat.h - 6 * p.cat.s; } else { p.x += p.vx * dt; p.y += p.vy * dt; } if (p.type === 'crumb' || p.type === 'drop') p.vy += 300 * dt; if (p.type === 'heart' || p.type === 'z') p.vx += Math.sin(p.life * 6) * 20 * dt; }
   world.particles = world.particles.filter(p => p.life < p.max);
 }
 function drawParticles(dirty) {
@@ -2021,7 +2024,8 @@ api.onCmd(m => {
     const cat = world.cats.find(c => !c.sleeping) || world.cats[0];
     const msg = { en: `⬆ New version v${m.version} is out!`, ro: `⬆ A apărut versiunea v${m.version}!`,
       es: `⬆ ¡Nueva versión v${m.version}!`, fr: `⬆ Nouvelle version v${m.version} !`, de: `⬆ Neue Version v${m.version}!` }[S.lang] || `⬆ New version v${m.version} is out!`;
-    if (cat) { say(cat, msg, 6); setTimeout(() => say(cat, { en: 'Menu → ⬆ Update', ro: 'Meniu → ⬆ Actualizare', es: 'Menú → ⬆ Actualizar', fr: 'Menu → ⬆ Mettre à jour', de: 'Menü → ⬆ Update' }[S.lang] || 'Menu → ⬆ Update', 5), 3200); }
+    const hint = { en: 'Menu → ⬆ Update', ro: 'Meniu → ⬆ Actualizare', es: 'Menú → ⬆ Actualizar', fr: 'Menu → ⬆ Mettre à jour', de: 'Menü → ⬆ Update' }[S.lang] || 'Menu → ⬆ Update';
+    if (cat) say(cat, msg + ' ' + hint, 30, true); // sticky: play chatter cannot overwrite it
   }
 });
 window.addEventListener('keydown', e => { if (e.key === 'Escape') closeCard(); });
