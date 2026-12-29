@@ -51,9 +51,46 @@ function normaliseTraits(traits) {
   }
   return out;
 }
+// v4 custom cats: sprites are PNG dataURLs stored on the profile.
+const customLoaded = new Set();
+function maskFromImage(img, cw, ch) {
+  const mask = new Uint8Array(Math.ceil(cw * ch / 8));
+  try {
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0, cw, ch);
+    const d = g.getImageData(0, 0, cw, ch).data;
+    for (let p = 0; p < cw * ch; p++) if (d[p * 4 + 3] > 40) mask[p >> 3] |= 0x80 >> (p & 7);
+  } catch (e) { /* zero-mask fallback: hit() simply misses */ }
+  return mask;
+}
+function ensureCustomSprites(profile) {
+  if (!profile || !profile.custom || !profile.custom.sprites || customLoaded.has(profile.breed)) return;
+  const base = META['russian-blue'] || META.carol;
+  META[profile.breed] = { frames: { ...base.frames }, facing: { ...base.facing }, remap: base.remap, k: base.k, cw: 200, ch: 160, masks: {} };
+  SPR[profile.breed] = {};
+  for (const an of Object.keys(base.frames)) {
+    SPR[profile.breed][an] = [];
+    for (let i = 0; i < base.frames[an]; i++) {
+      const img = new Image();
+      const entry = { img, mask: new Uint8Array(Math.ceil(200 * 160 / 8)) };
+      img.onload = () => { entry.mask = maskFromImage(img, 200, 160); };
+      img.src = profile.custom.sprites[an + '_' + i] || '';
+      SPR[profile.breed][an].push(entry);
+    }
+  }
+  customLoaded.add(profile.breed);
+}
 function breedOf(breedId) {
   const found = BREEDS.find(b => b && b.id === breedId);
   if (found) return { ...found, traits: normaliseTraits(found.traits) };
+  const profile = profilesList().find(p => p.breed === breedId && p.custom);
+  if (profile) return {
+    id: breedId, nameEn: profile.name, nameRo: profile.name,
+    traits: normaliseTraits(profile.custom.traits),
+    favToyEn: 'everything', favToyRo: 'totul',
+    bioEn: profile.name + ' — a custom cat created from photos by her owner.',
+    bioRo: profile.name + ' — pisică personalizată, creată din poze de stăpânul ei.',
+  };
   return { id: breedId || 'carol', nameEn: breedId || 'Carol', nameRo: breedId || 'Carol', traits: { ...DEFAULT_TRAITS } };
 }
 function profilesList() {
@@ -1718,6 +1755,7 @@ function drawToys(dirty) {
 
 // ---------------- cats management ----------------
 function syncCats() {
+  profilesList().forEach(ensureCustomSprites);
   const want = profilesList().filter(p => p.enabled);
   const wantByUid = new Map(want.map((p, i) => [p.uid, { profile: p, i }]));
   world.cats = world.cats.filter(c => {
@@ -1731,6 +1769,8 @@ function syncCats() {
       const existing = world.cats[existingIndex];
       if (existing.breed === profile.breed) {
         existing.profile = profile; existing.i = i;
+        existing.breedData = breedOf(profile.breed); existing.traits = existing.breedData.traits;
+        existing.meta = META[profile.breed] || existing.meta;
         return;
       }
       // Breed changed: recreate the cat in place, keeping its spot and care stats.

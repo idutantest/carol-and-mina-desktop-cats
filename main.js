@@ -89,6 +89,23 @@ const DEFAULTS = {
 };
 let settings = { ...DEFAULTS };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+const CUSTOM_ANIMS = ['idle', 'walk', 'run', 'sit', 'sleep', 'jump', 'play', 'stretch'];
+// Validate a user-created cat (v4): 32 PNG dataURLs, each <300KB, traits clamped, consent bool.
+function sanitizeCustom(custom) {
+  if (!custom || typeof custom !== 'object' || !custom.sprites || typeof custom.sprites !== 'object') return null;
+  const sprites = {};
+  for (const an of CUSTOM_ANIMS) for (let i = 0; i < 4; i++) {
+    const key = an + '_' + i, v = custom.sprites[key];
+    if (typeof v !== 'string' || !v.startsWith('data:image/png;base64,') || v.length > 300 * 1024) return null;
+    sprites[key] = v;
+  }
+  const traits = {};
+  for (const k of ['energy', 'vocal', 'social', 'size']) {
+    const v = Number(custom.traits && custom.traits[k]);
+    traits[k] = Number.isFinite(v) ? Math.max(0.7, Math.min(1.3, v)) : 1;
+  }
+  return { sprites, traits, consent: custom.consent === true };
+}
 // Validate a profiles list from disk or IPC. Returns a clean copy, or null if invalid.
 function sanitizeProfiles(list) {
   if (!Array.isArray(list) || !list.length || list.length > 12) return null;
@@ -97,11 +114,18 @@ function sanitizeProfiles(list) {
     if (!p || typeof p !== 'object') return null;
     const uid = typeof p.uid === 'string' ? p.uid : '';
     if (!/^[a-z0-9-]{1,40}$/.test(uid) || seen.has(uid)) return null;
-    if (!BREED_IDS.includes(p.breed)) return null;
+    const isCustom = typeof p.breed === 'string' && /^custom-[a-z0-9-]{1,32}$/.test(p.breed);
+    if (!BREED_IDS.includes(p.breed) && !isCustom) return null;
     const name = typeof p.name === 'string' ? p.name.trim().slice(0, 16) : '';
     if (!name) return null;
     seen.add(uid);
-    out.push({ uid, breed: p.breed, name, enabled: !!p.enabled });
+    const clean = { uid, breed: p.breed, name, enabled: !!p.enabled };
+    if (isCustom) {
+      const custom = sanitizeCustom(p.custom);
+      if (!custom) return null;
+      clean.custom = custom;
+    }
+    out.push(clean);
   }
   if (!out.some(p => p.enabled)) out[0].enabled = true; // at least one cat on screen
   return out;

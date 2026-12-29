@@ -55,12 +55,26 @@
   .phrases li { margin: 3px 0; }
   .phrase-add { display: flex; gap: 6px; }
   .phrase-add input { flex: 1; min-width: 0; }
+  .wiz-steps { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; margin-bottom: 8px; }
+  .wiz-steps span { padding: 2px 8px; border: 2px solid #c9a86a; border-radius: 999px; opacity: .65; }
+  .wiz-steps span.on { background: #f3dc78; opacity: 1; font-weight: bold; }
+  .wiz-steps span.done { opacity: 1; background: #efe2c6; }
+  .wiz-bar { height: 12px; background: #efe2c6; border: 2px solid #4a3a2a; border-radius: 6px; overflow: hidden; }
+  .wiz-fill { height: 100%; background: #c8452e; transition: width .3s; }
+  .wiz-thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .wiz-thumbs img { width: 56px; height: 44px; object-fit: contain; background: #f6ecd4; border: 2px solid #c9a86a; border-radius: 8px; }
+  .wiz-thumbs.big img { width: 72px; height: 58px; }
+  .wiz-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .wiz-consent { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 12px; }
+  #wiz-prompt { width: 100%; font: inherit; background: #fffdf6; border: 2px solid #4a3a2a; border-radius: 8px; padding: 8px; margin-top: 8px; }
+  input[type="range"] { flex: 1; accent-color: #c8452e; }
 </style>
 </head>
 <body>
 <div class="roof"><div class="tag"></div></div>
 <main id="app"></main>
 <script src="../assets/breeds.js"></script>
+<script src="slice.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

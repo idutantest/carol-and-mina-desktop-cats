@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.0.0
+
+- **Create your own cat** — guided pack in Settings: add at least 8 photos
+  (front + side), copy the ready-made Gemini/Nano Banana prompt, download the
+  Carol/Mina reference sheet, generate a 32-pose sprite sheet, upload it back
+  and the app slices it automatically (background removal, 200x160 sprites)
+  with a visible progress wizard. Name her, set personality traits, and she
+  joins your desktop. Profiles are local by default; publishing to the public
+  GitHub list is opt-in consent only (future feature).
+- Export a custom cat profile as `.json` and import it on another computer
+  (Settings → My cats).
+
 ## 3.1.1
 
 - Diagnostic log (`app.log` in the app data folder): start line, per-minute

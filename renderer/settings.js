@@ -11,6 +11,7 @@ let displays = [], version = '';
 let selectedBreed = BREEDS.length > 2 ? BREEDS[2].id : 'carol';
 let search = '', newName = '', newNameTouched = false;
 let previewFrame = 0;
+let importMsg = '';
 
 const T = {
   en: { title: 'Settings', myCats: 'My cats', addCat: 'Add a cat', general: 'General', phrases: 'Custom phrases',
@@ -23,7 +24,14 @@ const T = {
     chasing: 'Cursor chasing', often: 'Often', sometimes: 'Sometimes', never: 'Never',
     battery: 'Show energy battery', autostart: 'Start automatically when I log in', display: 'Display', primary: 'Primary display (auto)',
     phrasePh: 'Your phrase (max 40 chars)', addPhrase: 'Add phrase', clearPhrases: 'Clear phrases', noPhrases: 'No custom phrases yet. Cats will say these in speech bubbles.',
-    energy: 'energy', vocal: 'vocal', social: 'social', sizeT: 'size', favToy: 'Favourite toy' },
+    energy: 'energy', vocal: 'vocal', social: 'social', sizeT: 'size', favToy: 'Favourite toy',
+    createCat: 'Create your own cat', step: 'Step', of: 'of', photos: 'Photos', generate: 'Generate', uploadSheet: 'Upload sheet', slicePreview: 'Slice & preview', saveProfile: 'Save profile',
+    catName: 'Cat name', photosHint: 'Add at least 8 photos of your cat — front and side views work best.', addPhotos: 'Add photos',
+    genHint: 'Copy the prompt, download a reference sheet, then in Gemini attach the reference + your photos and paste the prompt.',
+    copyPrompt: 'Copy prompt', copied: 'Copied!', dlCarol: 'Download Carol reference', dlMina: 'Download Mina reference', openGemini: 'Open Gemini',
+    sheetHint: 'Upload the generated sprite sheet (32 poses).', chooseSheet: 'Choose sheet image', slicing: 'Slicing…', sliced: 'poses sliced', gridFallback: 'grid fallback used',
+    traitsHint: 'Personality traits (0.7–1.3)', consent: 'I agree to publish this cat in the public GitHub list (future feature). Without consent she stays only on this computer.',
+    saveCat: 'Save my cat', saved: 'Saved! She is on your desktop.', back: 'Back', next: 'Next', startOver: 'Start over', needPhotos: 'Add at least 8 photos to continue.', needSheet: 'Upload and slice a sheet first.', exportProfile: 'Export profile (.json)', importProfile: 'Import profile', imported: 'Profile imported!', importError: 'Invalid profile file (needs 32 sprites).' },
   ro: { title: 'Setări', myCats: 'Pisicile mele', addCat: 'Adaugă o pisică', general: 'General', phrases: 'Fraze proprii',
     enabled: 'Pe ecran', delete: 'Șterge', confirmDelete: 'O scoți pe %s dintre pisicile de pe desktop?', moveUp: 'Mută sus', moveDown: 'Mută jos',
     lastCat: 'Cel puțin o pisică rămâne pe ecran.', maxCats: 'Maximum 12 pisici.', search: 'Caută rase…', name: 'Nume', add: 'Adaugă pisica',
@@ -34,7 +42,14 @@ const T = {
     chasing: 'Vânătoare de cursor', often: 'Des', sometimes: 'Uneori', never: 'Niciodată',
     battery: 'Arată bateria de energie', autostart: 'Pornește automat la autentificare', display: 'Ecran', primary: 'Ecran principal (automat)',
     phrasePh: 'Fraza ta (max 40 de caractere)', addPhrase: 'Adaugă fraza', clearPhrases: 'Șterge frazele', noPhrases: 'Nicio frază proprie încă. Pisicile le vor spune în balonașe.',
-    energy: 'energie', vocal: 'vocală', social: 'sociabilă', sizeT: 'mărime', favToy: 'Jucăria preferată' },
+    energy: 'energie', vocal: 'vocală', social: 'sociabilă', sizeT: 'mărime', favToy: 'Jucăria preferată',
+    createCat: 'Creează-ți pisica', step: 'Pasul', of: 'din', photos: 'Poze', generate: 'Generare', uploadSheet: 'Încarcă sheet-ul', slicePreview: 'Tăiere și previzualizare', saveProfile: 'Salvează profilul',
+    catName: 'Numele pisicii', photosHint: 'Adaugă cel puțin 8 poze cu pisica ta — din față și din lateral merge cel mai bine.', addPhotos: 'Adaugă poze',
+    genHint: 'Copiază promptul, descarcă un sheet de referință, apoi în Gemini atașează referința + pozele tale și lipește promptul.',
+    copyPrompt: 'Copiază promptul', copied: 'Copiat!', dlCarol: 'Descarcă referința Carol', dlMina: 'Descarcă referința Mina', openGemini: 'Deschide Gemini',
+    sheetHint: 'Încarcă sheet-ul generat (32 de poze).', chooseSheet: 'Alege imaginea sheet', slicing: 'Se taie…', sliced: 'poze tăiate', gridFallback: 's-a folosit grila',
+    traitsHint: 'Trăsături de personalitate (0.7–1.3)', consent: 'Sunt de acord ca pisica să fie publicată în lista publică GitHub (funcție viitoare). Fără acord rămâne doar pe acest calculator.',
+    saveCat: 'Salvează pisica', saved: 'Salvată! E pe desktopul tău.', back: 'Înapoi', next: 'Continuă', startOver: 'Reîncepe', needPhotos: 'Adaugă cel puțin 8 poze ca să continui.', needSheet: 'Încarcă și taie mai întâi un sheet.', exportProfile: 'Exportă profilul (.json)', importProfile: 'Importă profil', imported: 'Profil importat!', importError: 'Fișier de profil invalid (trebuie 32 de sprite-uri).' },
   es: { title: 'Ajustes', myCats: 'Mis gatas', addCat: 'Añadir una gata', general: 'General', phrases: 'Frases propias',
     enabled: 'En pantalla', delete: 'Eliminar', search: 'Buscar razas…', name: 'Nombre', add: 'Añadir gata',
     size: 'Tamaño', sounds: 'Sonidos', language: 'Idioma', quietHours: 'Horas de silencio', accessories: 'Accesorios',
@@ -99,6 +114,105 @@ function selectHtml(id, label, options, value) {
     '</select></div>';
 }
 
+// ---------- v4: Create your own cat (guided Gemini pack) ----------
+const WKEY = 'deskpet-create-cat-v1';
+const wiz = { step: 1, name: '', photoNames: [], photos: [], sheetName: '', sprites: null, fallback: false,
+  traits: { energy: 1, vocal: 1, social: 1, size: 1 }, consent: false, slicing: 0, copied: false, saved: false };
+try { const saved = JSON.parse(localStorage.getItem(WKEY) || '{}');
+  if (saved && typeof saved === 'object') { wiz.step = Math.max(1, Math.min(5, saved.step || 1)); wiz.name = saved.name || '';
+    wiz.photoNames = Array.isArray(saved.photoNames) ? saved.photoNames : [];
+    if (saved.traits) wiz.traits = { ...wiz.traits, ...saved.traits }; wiz.consent = !!saved.consent; }
+} catch (e) {}
+function wizSave() { try { localStorage.setItem(WKEY, JSON.stringify({ step: wiz.step, name: wiz.name, photoNames: wiz.photoNames, traits: wiz.traits, consent: wiz.consent })); } catch (e) {} }
+const wizPct = () => Math.round(((wiz.step - 1) + (wiz.step === 1 ? Math.min(1, wiz.photos.length / 8) : wiz.step === 4 && wiz.slicing ? wiz.slicing / 32 : 0)) / 5 * 100);
+function wizPrompt() {
+  return 'Create a pixel-art sprite sheet of MY cat from the attached photos, using the attached reference sheet ONLY as the style and layout template. ' +
+  'Keep my cat\'s exact colours, markings, eye colour and collar from the photos. ' +
+  'Layout: exactly 32 poses in 4 rows x 8 columns, in reading order as 8 groups of 4 consecutive poses: idle x4, walk x4, run x4, sit x4, sleep x4, jump x4, play x4, stretch x4. ' +
+  'Plain uniform cream background (#f9f3e4), no text, no borders, no shadows, each pose fully inside its cell, same cat size in every pose, feet aligned. ' +
+  'Cute detailed pixel art, same style as the reference.';
+}
+function wizHtml() {
+  const steps = [t('photos'), t('generate'), t('uploadSheet'), t('slicePreview'), t('saveProfile')];
+  let body = '';
+  if (wiz.step === 1) body = `
+    <div class="frm"><label>${esc(t('catName'))}</label><input type="text" id="wiz-name" maxlength="16" value="${esc(wiz.name)}"></div>
+    <div class="hint">${esc(t('photosHint'))}</div>
+    <div class="frm"><label>${esc(t('addPhotos'))} (${wiz.photos.length}/8)</label><input type="file" id="wiz-photos" accept="image/*" multiple></div>
+    <div class="wiz-thumbs">${wiz.photos.map(p => `<img src="${p}" alt="">`).join('')}</div>
+    ${wiz.photos.length < 8 && wiz.photoNames.length ? `<div class="hint">${esc(wiz.photoNames.join(', '))}</div>` : ''}`;
+  else if (wiz.step === 2) body = `
+    <div class="hint">${esc(t('genHint'))}</div>
+    <textarea id="wiz-prompt" rows="6" readonly>${esc(wizPrompt())}</textarea>
+    <div class="wiz-btns">
+      <button type="button" id="wiz-copy">${esc(wiz.copied ? t('copied') : t('copyPrompt'))}</button>
+      <a href="../assets/sheets/Carol.jpeg" download="Carol-reference.jpeg"><button type="button">${esc(t('dlCarol'))}</button></a>
+      <a href="../assets/sheets/Mina.jpeg" download="Mina-reference.jpeg"><button type="button">${esc(t('dlMina'))}</button></a>
+      <a href="https://gemini.google.com" target="_blank" rel="noreferrer"><button type="button">${esc(t('openGemini'))}</button></a>
+    </div>`;
+  else if (wiz.step === 3) body = `
+    <div class="hint">${esc(t('sheetHint'))}</div>
+    <div class="frm"><label>${esc(t('chooseSheet'))}</label><input type="file" id="wiz-sheet" accept="image/*"></div>
+    ${wiz.sheetName ? `<div class="hint">${esc(wiz.sheetName)}</div>` : ''}`;
+  else if (wiz.step === 4) body = wiz.slicing
+    ? `<div class="hint">${esc(t('slicing'))} ${wiz.slicing}/32</div>`
+    : wiz.sprites ? `<div class="hint">32 ${esc(t('sliced'))}${wiz.fallback ? ' (' + esc(t('gridFallback')) + ')' : ''}</div>
+      <div class="wiz-thumbs big">${Object.values(wiz.sprites).map(p => `<img src="${p}" alt="">`).join('')}</div>`
+    : `<div class="hint">${esc(t('needSheet'))}</div>`;
+  else body = `
+    <div class="frm"><label>${esc(t('catName'))}</label><input type="text" id="wiz-name" maxlength="16" value="${esc(wiz.name)}"></div>
+    <div class="hint">${esc(t('traitsHint'))}</div>
+    ${['energy', 'vocal', 'social', 'size'].map(k => `
+      <div class="frm"><label>${esc(t(k === 'size' ? 'sizeT' : k))} <span id="wiz-tv-${k}">${wiz.traits[k].toFixed(2)}</span></label>
+      <input type="range" class="wiz-trait" data-k="${k}" min="0.7" max="1.3" step="0.05" value="${wiz.traits[k]}"></div>`).join('')}
+    <label class="wiz-consent"><input type="checkbox" id="wiz-consent" ${wiz.consent ? 'checked' : ''}> ${esc(t('consent'))}</label>
+    ${wiz.saved ? `<div class="hint">✅ ${esc(t('saved'))}</div>` : ''}`;
+  const canNext = wiz.step === 1 ? wiz.photos.length >= 8 : wiz.step === 3 ? !!wiz.sprites : wiz.step === 4 ? !!wiz.sprites : true;
+  return `<section id="sec-create">
+    <h2>🐾 ${esc(t('createCat'))}</h2>
+    <div class="wiz-steps">${steps.map((s, i) => `<span class="${i + 1 === wiz.step ? 'on' : i + 1 < wiz.step ? 'done' : ''}">${i + 1}. ${esc(s)}</span>`).join('')}</div>
+    <div class="wiz-bar"><div class="wiz-fill" style="width:${wizPct()}%"></div></div>
+    <div class="hint">${esc(t('step'))} ${wiz.step} ${esc(t('of'))} 5 · ${wizPct()}%</div>
+    ${body}
+    <div class="wiz-btns">
+      <button type="button" id="wiz-back" ${wiz.step === 1 ? 'disabled' : ''}>${esc(t('back'))}</button>
+      ${wiz.step < 5 ? `<button type="button" class="primary" id="wiz-next" ${canNext ? '' : 'disabled'}>${esc(t('next'))}</button>`
+        : `<button type="button" class="primary" id="wiz-save" ${wiz.sprites && wiz.name.trim() ? '' : 'disabled'}>${esc(t('saveCat'))}</button>`}
+      <button type="button" id="wiz-reset">${esc(t('startOver'))}</button>
+    </div>
+    ${wiz.step === 1 && wiz.photos.length < 8 ? `<div class="hint">${esc(t('needPhotos'))}</div>` : ''}
+  </section>`;
+}
+function wizSliceFile(file) {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const data = g.getImageData(0, 0, c.width, c.height);
+    wiz.step = 4; wiz.slicing = 0; wizSave(); render();
+    // Let the progress UI paint, then slice (synchronous, ~1s) with progress callbacks.
+    setTimeout(() => {
+      const r = window.PET_SLICE.sliceSheet({ width: c.width, height: c.height, data: data.data },
+        done => { wiz.slicing = done; const el = document.querySelector('#sec-create .hint'); if (el) el.textContent = t('slicing') + ' ' + done + '/32'; });
+      wiz.fallback = r.fallback;
+      wiz.sprites = {};
+      for (const f of r.frames) {
+        const src = document.createElement('canvas'); src.width = f.width; src.height = f.height;
+        src.getContext('2d').putImageData(new ImageData(f.data, f.width, f.height), 0, 0);
+        const out = document.createElement('canvas'); out.width = 200; out.height = 160;
+        const og = out.getContext('2d'); og.imageSmoothingEnabled = true; og.imageSmoothingQuality = 'high';
+        og.drawImage(src, Math.round((200 - f.scaledW) / 2), 158 - f.scaledH, f.scaledW, f.scaledH);
+        wiz.sprites[f.name] = out.toDataURL('image/png');
+      }
+      wiz.slicing = 0; wizSave(); render();
+      URL.revokeObjectURL(url);
+    }, 30);
+  };
+  img.src = url;
+}
+
+
 function render() {
   const list = profiles();
   const enabledCount = list.filter(p => p.enabled).length;
@@ -111,19 +225,22 @@ function render() {
       <h2>${esc(t('myCats'))}</h2>
       ${list.map((p, i) => `
         <div class="cat-row">
-          <img src="../assets/${esc(p.breed)}/idle_0.png" alt="">
+          <img src="${p.custom && p.custom.sprites ? esc(p.custom.sprites.idle_0) : '../assets/' + esc(p.breed) + '/idle_0.png'}" alt="">
           <div class="grow">
             <input type="text" class="cat-name" data-uid="${esc(p.uid)}" maxlength="16" value="${esc(p.name)}" aria-label="${esc(t('name'))}">
-            <div class="breed">${esc(breedName(breedOf(p.breed)))}</div>
+            <div class="breed">${esc(p.custom ? t('createCat') : breedName(breedOf(p.breed)))}</div>
           </div>
           <label class="en"><input type="checkbox" class="cat-enabled" data-uid="${esc(p.uid)}" ${p.enabled ? 'checked' : ''} ${p.enabled && enabledCount <= 1 ? 'disabled' : ''}> ${esc(t('enabled'))}</label>
           <div class="btns">
             <button type="button" class="cat-up" data-uid="${esc(p.uid)}" title="${esc(t('moveUp'))}" ${i === 0 ? 'disabled' : ''}>↑</button>
             <button type="button" class="cat-down" data-uid="${esc(p.uid)}" title="${esc(t('moveDown'))}" ${i === list.length - 1 ? 'disabled' : ''}>↓</button>
+            ${p.custom ? `<button type="button" class="cat-export" data-uid="${esc(p.uid)}" title="${esc(t('exportProfile'))}">⬇</button>` : ''}
             <button type="button" class="cat-del" data-uid="${esc(p.uid)}" title="${esc(t('delete'))}" ${list.length <= 1 ? 'disabled' : ''}>🗑</button>
           </div>
         </div>`).join('')}
       <div class="hint">${esc(t('lastCat'))}</div>
+      <div class="frm"><label>${esc(t('importProfile'))}</label><input type="file" id="import-profile" accept=".json,application/json"></div>
+      ${importMsg ? `<div class="hint">${esc(importMsg)}</div>` : ''}
     </section>
 
     <section id="sec-add">
@@ -132,6 +249,8 @@ function render() {
       <div class="gallery" id="gallery">${galleryHtml()}</div>
       <div class="add-row" id="add-area">${addAreaHtml()}</div>
     </section>
+
+    ${wizHtml()}
 
     <section id="sec-general">
       <h2>${esc(t('general'))}</h2>
@@ -184,10 +303,55 @@ app.addEventListener('input', e => {
     document.getElementById('gallery').innerHTML = galleryHtml(); // keep search focus
   } else if (e.target.id === 'new-name') {
     newName = e.target.value; newNameTouched = true;
+  } else if (e.target.id === 'wiz-name') {
+    wiz.name = e.target.value.slice(0, 16); wizSave();
+    const sv = document.getElementById('wiz-save'); if (sv) sv.disabled = !(wiz.sprites && wiz.name.trim());
+  } else if (e.target.classList.contains('wiz-trait')) {
+    wiz.traits[e.target.dataset.k] = parseFloat(e.target.value); wizSave();
+    const lab = document.getElementById('wiz-tv-' + e.target.dataset.k);
+    if (lab) lab.textContent = wiz.traits[e.target.dataset.k].toFixed(2);
   }
 });
 app.addEventListener('change', e => {
   const el = e.target;
+  if (el.id === 'wiz-photos') {
+    const files = [...el.files];
+    wiz.photoNames = [...wiz.photoNames, ...files.map(f => f.name)]; // append: more than 8 welcome
+    let pending = files.length;
+    if (!pending) { wizSave(); render(); return; }
+    files.forEach(f => { const r = new FileReader();
+      r.onload = () => { wiz.photos.push(r.result); if (--pending === 0) { wizSave(); render(); } };
+      r.onerror = () => { if (--pending === 0) { wizSave(); render(); } };
+      r.readAsDataURL(f); });
+    return;
+  }
+  if (el.id === 'wiz-sheet' && el.files[0]) { wiz.sheetName = el.files[0].name; wizSliceFile(el.files[0]); return; }
+  if (el.id === 'wiz-consent') { wiz.consent = el.checked; wizSave(); return; }
+  if (el.id === 'import-profile' && el.files[0]) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        const prof = data && data.profile ? data.profile : data;
+        const anims = ['idle','walk','run','sit','sleep','jump','play','stretch'];
+        const ok = prof && prof.custom && prof.custom.sprites && anims.every(a => [0,1,2,3].every(i => {
+          const v = prof.custom.sprites[a + '_' + i];
+          return typeof v === 'string' && v.startsWith('data:image/png;base64,') && v.length <= 300 * 1024;
+        }));
+        const list = profiles();
+        if (!ok || list.length >= 12) { importMsg = t('importError'); render(); return; }
+        const stamp = Date.now().toString(36);
+        const traits = {};
+        for (const k of ['energy','vocal','social','size']) { const v = Number(prof.custom.traits && prof.custom.traits[k]); traits[k] = Number.isFinite(v) ? Math.max(0.7, Math.min(1.3, v)) : 1; }
+        sendProfiles([...list, { uid: 'custom-' + stamp, breed: 'custom-' + stamp,
+          name: String(prof.name || 'Cat').trim().slice(0, 16) || 'Cat', enabled: true,
+          custom: { sprites: prof.custom.sprites, traits, consent: prof.custom.consent === true } }]);
+        importMsg = '✅ ' + t('imported');
+      } catch (err) { importMsg = t('importError'); render(); }
+    };
+    reader.readAsText(el.files[0]);
+    return;
+  }
   if (el.classList.contains('cat-name')) {
     const name = el.value.trim().slice(0, 16);
     if (!name) { render(); return; }
@@ -207,6 +371,26 @@ app.addEventListener('change', e => {
   else if (el.id === 'opt-autostart') api.setSettings({ autostart: el.checked });
 });
 app.addEventListener('click', e => {
+  const wizBtn = e.target.closest('button');
+  if (wizBtn && wizBtn.id && wizBtn.id.startsWith('wiz-')) {
+    if (wizBtn.id === 'wiz-next') { wiz.step = Math.min(5, wiz.step + 1); wizSave(); render(); }
+    else if (wizBtn.id === 'wiz-back') { wiz.step = Math.max(1, wiz.step - 1); wizSave(); render(); }
+    else if (wizBtn.id === 'wiz-reset') { Object.assign(wiz, { step: 1, name: '', photoNames: [], photos: [], sheetName: '', sprites: null, consent: false, saved: false }); wizSave(); render(); }
+    else if (wizBtn.id === 'wiz-copy') {
+      const ta = document.getElementById('wiz-prompt');
+      const done = () => { wiz.copied = true; render(); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(wizPrompt()).then(done, () => { ta.select(); document.execCommand('copy'); done(); });
+      else { ta.select(); document.execCommand('copy'); done(); }
+    } else if (wizBtn.id === 'wiz-save' && wiz.sprites && wiz.name.trim()) {
+      const list = profiles();
+      if (list.length >= 12) return;
+      const stamp = Date.now().toString(36);
+      sendProfiles([...list, { uid: 'custom-' + stamp, breed: 'custom-' + stamp, name: wiz.name.trim().slice(0, 16), enabled: true,
+        custom: { sprites: wiz.sprites, traits: { ...wiz.traits }, consent: wiz.consent } }]);
+      wiz.saved = true; wizSave();
+    }
+    return;
+  }
   const breedBtn = e.target.closest('.breed-card');
   if (breedBtn) {
     selectedBreed = breedBtn.dataset.breed;
