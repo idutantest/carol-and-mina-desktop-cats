@@ -12,6 +12,8 @@ let selectedBreed = BREEDS.length > 2 ? BREEDS[2].id : 'carol';
 let search = '', newName = '', newNameTouched = false;
 let previewFrame = 0;
 let importMsg = '';
+let wizError = '';
+let gh = { signedIn: false, login: null, code: '', busyUid: '', msg: '' };
 
 const T = {
   en: { title: 'Settings', myCats: 'My cats', addCat: 'Add a cat', general: 'General', phrases: 'Custom phrases',
@@ -27,11 +29,11 @@ const T = {
     energy: 'energy', vocal: 'vocal', social: 'social', sizeT: 'size', favToy: 'Favourite toy',
     createCat: 'Create your own cat', step: 'Step', of: 'of', photos: 'Photos', generate: 'Generate', uploadSheet: 'Upload sheet', slicePreview: 'Slice & preview', saveProfile: 'Save profile',
     catName: 'Cat name', photosHint: 'Add at least 8 photos of your cat — front and side views work best.', addPhotos: 'Add photos',
-    genHint: 'Copy the prompt, download a reference sheet, then in Google Gemini (Nano Banana) attach the reference + your photos and paste the prompt.',
+    genHint: 'Copy the prompt, download the 2 reference sheets for both Carol and Mina, then in Google Gemini (Nano Banana) attach the reference + your photos and paste the prompt.',
     copyPrompt: 'Copy prompt', copied: 'Copied!', dlCarol: 'Download Carol reference', dlMina: 'Download Mina reference', openGemini: 'Open Gemini',
     sheetHint: 'Upload the generated sprite sheet (32 poses).', chooseSheet: 'Choose sheet image', slicing: 'Slicing…', sliced: 'poses sliced', gridFallback: 'grid fallback used',
-    traitsHint: 'Personality traits (0.7–1.3)', consent: 'I agree to publish this cat in the public GitHub list (future feature). Without consent she stays only on this computer.',
-    saveCat: 'Save my cat', saved: 'Saved! She is on your desktop.', back: 'Back', next: 'Next', startOver: 'Start over', needPhotos: 'Add at least 8 photos to continue.', needSheet: 'Upload and slice a sheet first.', exportProfile: 'Export profile (.json)', importProfile: 'Import profile', imported: 'Profile imported!', importError: 'Invalid profile file (needs 32 sprites).' },
+    traitsHint: 'Personality traits (0.7–1.3)', consent: 'I agree to publish this cat in the public GitHub list . Without consent she stays only on this computer.',
+    saveCat: 'Save my cat', saved: 'Saved! She is on your desktop.', back: 'Back', next: 'Next', startOver: 'Start over', needPhotos: 'Add at least 8 photos to continue.', needSheet: 'Upload and slice a sheet first.', exportProfile: 'Export profile (.json)', importProfile: 'Import profile', imported: 'Profile imported!', importError: 'Invalid profile file (needs 32 sprites).', publish: 'Publish on GitHub', unpublish: 'Withdraw from GitHub', publishing: 'Publishing…', ghSignin: 'Sign in with GitHub', ghCode: 'Enter this code on GitHub:', ghWaiting: 'Waiting for authorization…', ghAs: 'GitHub: @', ghSignout: 'Sign out', prOpen: 'Pull request open — waiting for approval', removalReq: 'Removal requested', viewPr: 'View pull request', needConsent: 'Consent was not given — this cat stays local.', ghError: 'GitHub error: ' },
   ro: { title: 'Setări', myCats: 'Pisicile mele', addCat: 'Adaugă o pisică', general: 'General', phrases: 'Fraze proprii',
     enabled: 'Pe ecran', delete: 'Șterge', confirmDelete: 'O scoți pe %s dintre pisicile de pe desktop?', moveUp: 'Mută sus', moveDown: 'Mută jos',
     lastCat: 'Cel puțin o pisică rămâne pe ecran.', maxCats: 'Maximum 12 pisici.', search: 'Caută rase…', name: 'Nume', add: 'Adaugă pisica',
@@ -45,11 +47,11 @@ const T = {
     energy: 'energie', vocal: 'vocală', social: 'sociabilă', sizeT: 'mărime', favToy: 'Jucăria preferată',
     createCat: 'Creează-ți pisica', step: 'Pasul', of: 'din', photos: 'Poze', generate: 'Generare', uploadSheet: 'Încarcă sheet-ul', slicePreview: 'Tăiere și previzualizare', saveProfile: 'Salvează profilul',
     catName: 'Numele pisicii', photosHint: 'Adaugă cel puțin 8 poze cu pisica ta — din față și din lateral merge cel mai bine.', addPhotos: 'Adaugă poze',
-    genHint: 'Copiază promptul, descarcă un sheet de referință, apoi în Gemini atașează referința + pozele tale și lipește promptul.',
+    genHint: 'Copiază promptul, descarcă cele 2 sheet-uri de referință pentru Carol și Mina, apoi în Google Gemini (Nano Banana) atașează referința + pozele tale și lipește promptul.',
     copyPrompt: 'Copiază promptul', copied: 'Copiat!', dlCarol: 'Descarcă referința Carol', dlMina: 'Descarcă referința Mina', openGemini: 'Deschide Gemini',
     sheetHint: 'Încarcă sheet-ul generat (32 de poze).', chooseSheet: 'Alege imaginea sheet', slicing: 'Se taie…', sliced: 'poze tăiate', gridFallback: 's-a folosit grila',
-    traitsHint: 'Trăsături de personalitate (0.7–1.3)', consent: 'Sunt de acord ca pisica să fie publicată în lista publică GitHub (funcție viitoare). Fără acord rămâne doar pe acest calculator.',
-    saveCat: 'Salvează pisica', saved: 'Salvată! E pe desktopul tău.', back: 'Înapoi', next: 'Continuă', startOver: 'Reîncepe', needPhotos: 'Adaugă cel puțin 8 poze ca să continui.', needSheet: 'Încarcă și taie mai întâi un sheet.', exportProfile: 'Exportă profilul (.json)', importProfile: 'Importă profil', imported: 'Profil importat!', importError: 'Fișier de profil invalid (trebuie 32 de sprite-uri).' },
+    traitsHint: 'Trăsături de personalitate (0.7–1.3)', consent: 'Sunt de acord ca pisica să fie publicată în lista publică GitHub . Fără acord rămâne doar pe acest calculator.',
+    saveCat: 'Salvează pisica', saved: 'Salvată! E pe desktopul tău.', back: 'Înapoi', next: 'Continuă', startOver: 'Reîncepe', needPhotos: 'Adaugă cel puțin 8 poze ca să continui.', needSheet: 'Încarcă și taie mai întâi un sheet.', exportProfile: 'Exportă profilul (.json)', importProfile: 'Importă profil', imported: 'Profil importat!', importError: 'Fișier de profil invalid (trebuie 32 de sprite-uri).', publish: 'Publică pe GitHub', unpublish: 'Retrage de pe GitHub', publishing: 'Se publică…', ghSignin: 'Autentificare cu GitHub', ghCode: 'Introdu codul acesta pe GitHub:', ghWaiting: 'Aștept autorizarea…', ghAs: 'GitHub: @', ghSignout: 'Deconectare', prOpen: 'Pull request deschis — așteaptă aprobarea', removalReq: 'Retragere cerută', viewPr: 'Vezi pull request-ul', needConsent: 'Consimțământul nu a fost dat — pisica rămâne locală.', ghError: 'Eroare GitHub: ' },
   es: { title: 'Ajustes', myCats: 'Mis gatas', addCat: 'Añadir una gata', general: 'General', phrases: 'Frases propias',
     enabled: 'En pantalla', delete: 'Eliminar', search: 'Buscar razas…', name: 'Nombre', add: 'Añadir gata',
     size: 'Tamaño', sounds: 'Sonidos', language: 'Idioma', quietHours: 'Horas de silencio', accessories: 'Accesorios',
@@ -153,7 +155,7 @@ function wizHtml() {
   else if (wiz.step === 3) body = `
     <div class="hint">${esc(t('sheetHint'))}</div>
     <div class="frm"><label>${esc(t('chooseSheet'))}</label><input type="file" id="wiz-sheet" accept="image/*"></div>
-    ${wiz.sheetName ? `<div class="hint">${esc(wiz.sheetName)}</div>` : ''}`;
+    ${wiz.sheetName ? `<div class="hint">${esc(wiz.sheetName)}</div>` : ''}${wizError ? `<div class="hint">⚠️ ${esc(wizError)}</div>` : ''}`;
   else if (wiz.step === 4) body = wiz.slicing
     ? `<div class="hint">${esc(t('slicing'))} ${wiz.slicing}/32</div>`
     : wiz.sprites ? `<div class="hint">32 ${esc(t('sliced'))}${wiz.fallback ? ' (' + esc(t('gridFallback')) + ')' : ''}</div>
@@ -184,15 +186,20 @@ function wizHtml() {
   </section>`;
 }
 function wizSliceFile(file) {
-  const url = URL.createObjectURL(file);
+  wizError = '';
+  const reader = new FileReader();
+  reader.onerror = () => { wizError = 'Could not read that image file. Try a PNG or JPEG sprite sheet.'; render(); };
+  reader.onload = () => {
+  const url = reader.result;
   const img = new Image();
-  img.onload = () => {
+  img.onerror = () => { wizError = 'Could not read that image file. Try a PNG or JPEG sprite sheet.'; if (api.log) api.log('wizard sheet read error: ' + file.name); render(); };
+  img.onload = () => { try {
     const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
     const g = c.getContext('2d'); g.drawImage(img, 0, 0);
     const data = g.getImageData(0, 0, c.width, c.height);
     wiz.step = 4; wiz.slicing = 0; wizSave(); render();
     // Let the progress UI paint, then slice (synchronous, ~1s) with progress callbacks.
-    setTimeout(() => {
+    setTimeout(() => { try {
       const r = window.PET_SLICE.sliceSheet({ width: c.width, height: c.height, data: data.data },
         done => { wiz.slicing = done; const el = document.querySelector('#sec-create .hint'); if (el) el.textContent = t('slicing') + ' ' + done + '/32'; });
       wiz.fallback = r.fallback;
@@ -206,12 +213,34 @@ function wizSliceFile(file) {
         wiz.sprites[f.name] = out.toDataURL('image/png');
       }
       wiz.slicing = 0; wizSave(); render();
-      URL.revokeObjectURL(url);
-    }, 30);
+    } catch (e) { wiz.step = 3; wiz.slicing = 0; wizError = 'Slicing failed: ' + e.message; if (api.log) api.log('wizard slice error: ' + e.message); render(); } }, 30);
+    } catch (e) { wizError = 'Could not process that image: ' + e.message; if (api.log) api.log('wizard sheet error: ' + e.message); render(); }
   };
   img.src = url;
+  };
+  reader.readAsDataURL(file);
 }
 
+
+function publishHtml(p) {
+  if (!p.custom) return '';
+  const pub = p.custom.published;
+  let inner = '';
+  if (!p.custom.consent) inner = `<span class="hint">${esc(t('needConsent'))}</span>`;
+  else if (gh.busyUid === p.uid) inner = `<span class="hint">${esc(t('publishing'))}</span>`;
+  else if (pub && pub.state === 'removal-requested') inner = `<span class="hint">${esc(t('removalReq'))}</span> ${pub.prUrl ? `<button type="button" class="gh-pr" data-url="${esc(pub.prUrl)}">${esc(t('viewPr'))}</button>` : ''}`;
+  else if (pub) inner = `<span class="hint">${esc(t('prOpen'))}</span> ${pub.prUrl ? `<button type="button" class="gh-pr" data-url="${esc(pub.prUrl)}">${esc(t('viewPr'))}</button>` : ''} <button type="button" class="gh-unpublish" data-uid="${esc(p.uid)}">${esc(t('unpublish'))}</button>`;
+  else inner = `<button type="button" class="gh-publish" data-uid="${esc(p.uid)}">${esc(t('publish'))}</button>`;
+  return `<div class="publish-row">${inner}</div>`;
+}
+function githubHtml() {
+  if (!profiles().some(p => p.custom && p.custom.consent)) return '';
+  let inner;
+  if (gh.code) inner = `<span class="hint">${esc(t('ghCode'))} <b>${esc(gh.code)}</b> · ${esc(t('ghWaiting'))}</span>`;
+  else if (gh.signedIn) inner = `<span class="hint">${esc(t('ghAs'))}${esc(gh.login || '')}</span> <button type="button" id="gh-signout">${esc(t('ghSignout'))}</button>`;
+  else inner = `<button type="button" id="gh-signin">${esc(t('ghSignin'))}</button>`;
+  return `<div class="publish-row">${inner}${gh.msg ? ` <span class="hint">${esc(gh.msg)}</span>` : ''}</div>`;
+}
 
 function render() {
   const list = profiles();
@@ -237,7 +266,8 @@ function render() {
             ${p.custom ? `<button type="button" class="cat-export" data-uid="${esc(p.uid)}" title="${esc(t('exportProfile'))}">⬇</button>` : ''}
             <button type="button" class="cat-del" data-uid="${esc(p.uid)}" title="${esc(t('delete'))}" ${list.length <= 1 ? 'disabled' : ''}>🗑</button>
           </div>
-        </div>`).join('')}
+        </div>${publishHtml(p)}`).join('')}
+      ${githubHtml()}
       <div class="hint">${esc(t('lastCat'))}</div>
       <div class="frm"><label>${esc(t('importProfile'))}</label><input type="file" id="import-profile" accept=".json,application/json"></div>
       ${importMsg ? `<div class="hint">${esc(importMsg)}</div>` : ''}
@@ -406,7 +436,46 @@ app.addEventListener('click', e => {
   if (!el) return;
   const list = profiles();
   const idx = list.findIndex(p => p.uid === el.dataset.uid);
-  if (el.classList.contains('cat-del') && idx >= 0 && list.length > 1) {
+  if (el.classList.contains('cat-export') && idx >= 0) {
+    const p = list[idx];
+    const blob = new Blob([JSON.stringify({ name: p.name, custom: p.custom }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = p.name.replace(/[^a-z0-9-]+/gi, '-') + '-profile.json';
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  } else if (el.id === 'gh-signin' && api.githubSigninStart) {
+    gh.msg = '';
+    api.githubSigninStart().then(r => {
+      gh.code = r.userCode; render();
+      return api.githubSigninPoll();
+    }).then(r => {
+      gh.code = '';
+      if (r && r.ok) { gh.signedIn = true; gh.login = r.login; }
+      else gh.msg = t('ghError') + ((r && r.error) || '');
+      render();
+    }).catch(e => { gh.code = ''; gh.msg = t('ghError') + e.message; render(); });
+  } else if (el.id === 'gh-signout' && api.githubSignout) {
+    api.githubSignout().then(() => { gh.signedIn = false; gh.login = null; render(); });
+  } else if (el.classList.contains('gh-pr')) {
+    if (api.openExternal) api.openExternal(el.dataset.url);
+  } else if ((el.classList.contains('gh-publish') || el.classList.contains('gh-unpublish')) && idx >= 0) {
+    const uid = el.dataset.uid;
+    const run = () => {
+      gh.busyUid = uid; gh.msg = ''; render();
+      const fn = el.classList.contains('gh-publish') ? api.githubPublish : api.githubUnpublish;
+      fn(uid).then(r => {
+        gh.busyUid = '';
+        if (!r || !r.ok) gh.msg = t('ghError') + ((r && r.error) || '');
+        render();
+      }).catch(e => { gh.busyUid = ''; gh.msg = t('ghError') + e.message; render(); });
+    };
+    if (!gh.signedIn && api.githubSigninStart) {
+      gh.msg = '';
+      api.githubSigninStart().then(r => { gh.code = r.userCode; render(); return api.githubSigninPoll(); })
+        .then(r => { gh.code = ''; if (r && r.ok) { gh.signedIn = true; gh.login = r.login; run(); } else { gh.msg = t('ghError') + ((r && r.error) || ''); render(); } })
+        .catch(e => { gh.code = ''; gh.msg = t('ghError') + e.message; render(); });
+    } else run();
+  } else if (el.classList.contains('cat-del') && idx >= 0 && list.length > 1) {
     if (window.confirm(t('confirmDelete').replace('%s', list[idx].name))) {
       sendProfiles(list.filter((_, i) => i !== idx));
     }
@@ -453,5 +522,6 @@ api.onInit(data => {
 });
 api.onSettings(settings => applyIncoming(settings, false));
 api.onSettingsSection(section => focusSection(section));
+if (api.githubStatus) api.githubStatus().then(r => { gh.signedIn = !!(r && r.signedIn); gh.login = r && r.login; render(); }).catch(() => {});
 render();
 })();

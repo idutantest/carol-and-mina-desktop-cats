@@ -2,7 +2,8 @@
 // One transparent, click-through, always-on-top window covers the chosen display.
 // The renderer draws the cats on a canvas and only makes the window clickable
 // while the mouse is actually over a cat, so it never gets in your way.
-const { app, BrowserWindow, Tray, Menu, screen, ipcMain, nativeImage, globalShortcut, shell, dialog } = require('electron');
+const { app, BrowserWindow, Tray, Menu, screen, ipcMain, nativeImage, globalShortcut, shell, dialog, safeStorage } = require('electron');
+const github = require('./github');
 const https = require('https');
 const path = require('path');
 const fs = require('fs');
@@ -104,7 +105,15 @@ function sanitizeCustom(custom) {
     const v = Number(custom.traits && custom.traits[k]);
     traits[k] = Number.isFinite(v) ? Math.max(0.7, Math.min(1.3, v)) : 1;
   }
-  return { sprites, traits, consent: custom.consent === true };
+  const out = { sprites, traits, consent: custom.consent === true };
+  const pub = custom.published;
+  if (pub && typeof pub === 'object' && typeof pub.slug === 'string' && /^[a-z0-9-]{1,40}$/.test(pub.slug)) {
+    out.published = { slug: pub.slug,
+      prUrl: typeof pub.prUrl === 'string' && pub.prUrl.startsWith('https://github.com/') ? pub.prUrl.slice(0, 200) : '',
+      owner: typeof pub.owner === 'string' ? pub.owner.slice(0, 40) : '',
+      state: pub.state === 'removal-requested' ? 'removal-requested' : 'pr-open' };
+  }
+  return out;
 }
 // Validate a profiles list from disk or IPC. Returns a clean copy, or null if invalid.
 function sanitizeProfiles(list) {
@@ -616,6 +625,55 @@ function createTray() {
 }
 
 // ---------- IPC ----------
+
+
+// --- GitHub publishing (v4.1) ---
+let pendingFlow = null;
+ipcMain.handle('github-status', () => {
+  const tok = github.loadToken(app, safeStorage);
+  return { signedIn: !!tok, login: tok ? tok.login : null };
+});
+ipcMain.handle('github-signin-start', async () => {
+  pendingFlow = await github.startDeviceFlow();
+  shell.openExternal(pendingFlow.verificationUri);
+  logLine('github device flow started');
+  return { userCode: pendingFlow.userCode, verificationUri: pendingFlow.verificationUri };
+});
+ipcMain.handle('github-signin-poll', async () => {
+  if (!pendingFlow) return { ok: false, error: 'No sign-in in progress' };
+  try {
+    const tok = await github.pollDeviceFlow(app, safeStorage, pendingFlow, logLine);
+    pendingFlow = null;
+    return { ok: true, login: tok.login };
+  } catch (e) { pendingFlow = null; logLine('github signin error: ' + e.message); return { ok: false, error: e.message }; }
+});
+ipcMain.handle('github-signout', () => { github.clearToken(app); logLine('github signed out'); return { ok: true }; });
+function findProfile(uid) { return (settings.profiles || []).find(p => p.uid === uid) || null; }
+ipcMain.handle('github-publish', async (_e, uid) => {
+  const profile = findProfile(uid);
+  if (!profile) return { ok: false, error: 'Cat not found' };
+  try {
+    const r = await github.publishCat(app, safeStorage, profile, logLine,
+      step => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('github-progress', { uid, step }); });
+    profile.custom.published = { slug: r.slug, prUrl: r.prUrl, owner: r.owner, state: 'pr-open' };
+    applySettings({});
+    return { ok: true, prUrl: r.prUrl, slug: r.slug };
+  } catch (e) { logLine('github publish error: ' + e.message); return { ok: false, error: e.message }; }
+});
+ipcMain.handle('github-unpublish', async (_e, uid) => {
+  const profile = findProfile(uid);
+  if (!profile) return { ok: false, error: 'Cat not found' };
+  try {
+    const r = await github.unpublishCat(app, safeStorage, profile, logLine,
+      step => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('github-progress', { uid, step }); });
+    if (profile.custom.published) { profile.custom.published.state = 'removal-requested'; profile.custom.published.prUrl = r.prUrl; }
+    applySettings({});
+    return { ok: true, prUrl: r.prUrl, slug: r.slug };
+  } catch (e) { logLine('github unpublish error: ' + e.message); return { ok: false, error: e.message }; }
+});
+ipcMain.on('open-external', (_e, url) => {
+  if (typeof url === 'string' && url.startsWith('https://github.com/')) shell.openExternal(url);
+});
 
 ipcMain.handle('save-reference', async (_e, which) => {
   const name = which === 'mina' ? 'Mina' : 'Carol';

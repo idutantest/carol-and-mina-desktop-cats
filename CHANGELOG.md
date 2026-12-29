@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.1.0 — 2026-12-29
+- Publish your custom cat on GitHub (only with your explicit consent): sign in with
+  GitHub in Settings, the app opens a pull request; it goes public only after approval.
+- Withdraw your published cat from GitHub at any time (removal pull request, own cat only).
+- Fixed: the wizard sheet upload could silently do nothing (Next stayed greyed out);
+  slicing now works and errors are shown.
+- Fixed: Export profile button now downloads the profile file.
+- Wizard step 2 now says to download both Carol and Mina reference sheets.
+
 ## 4.0.1
 - Fixed downloading the Carol/Mina reference sheets in the Create your own cat wizard: native Save dialog, file written where you choose, result logged to app.log.
 
