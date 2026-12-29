@@ -27,7 +27,7 @@ const T = {
     energy: 'energy', vocal: 'vocal', social: 'social', sizeT: 'size', favToy: 'Favourite toy',
     createCat: 'Create your own cat', step: 'Step', of: 'of', photos: 'Photos', generate: 'Generate', uploadSheet: 'Upload sheet', slicePreview: 'Slice & preview', saveProfile: 'Save profile',
     catName: 'Cat name', photosHint: 'Add at least 8 photos of your cat — front and side views work best.', addPhotos: 'Add photos',
-    genHint: 'Copy the prompt, download a reference sheet, then in Gemini attach the reference + your photos and paste the prompt.',
+    genHint: 'Copy the prompt, download a reference sheet, then in Google Gemini (Nano Banana) attach the reference + your photos and paste the prompt.',
     copyPrompt: 'Copy prompt', copied: 'Copied!', dlCarol: 'Download Carol reference', dlMina: 'Download Mina reference', openGemini: 'Open Gemini',
     sheetHint: 'Upload the generated sprite sheet (32 poses).', chooseSheet: 'Choose sheet image', slicing: 'Slicing…', sliced: 'poses sliced', gridFallback: 'grid fallback used',
     traitsHint: 'Personality traits (0.7–1.3)', consent: 'I agree to publish this cat in the public GitHub list (future feature). Without consent she stays only on this computer.',
