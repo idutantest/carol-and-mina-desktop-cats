@@ -135,7 +135,7 @@ const RO = {
   'in the box': 'în cutie', 'scratching': 'își ascute ghearele', 'playing the treat game': 'joacă jocul deliciilor',
   'quiet hours': 'ore de liniște', 'Today': 'Azi', 'Version': 'Versiunea', 'zoomies': 'fugi nebune', 'naps': 'somnuri', 'pets': 'mângâieri',
   'treats caught': 'delicii prinse', 'games': 'jocuri', 'best score': 'scor maxim',
-  'Name': 'Nume', 'Save name': 'Salvează numele', 'Breed': 'Rasă', 'Energy': 'Energie', 'Vocal': 'Vocalitate', 'Social': 'Sociabilitate', 'Size': 'Mărime', 'Your phrase': 'Fraza ta', 'Add phrase': 'Adaugă fraza', 'Clear phrases': 'Șterge frazele',
+  'Name': 'Nume', 'Save name': 'Salvează numele', 'Remove this cat': 'Scoate această pisică', 'Breed': 'Rasă', 'Energy': 'Energie', 'Vocal': 'Vocalitate', 'Social': 'Sociabilitate', 'Size': 'Mărime', 'Your phrase': 'Fraza ta', 'Add phrase': 'Adaugă fraza', 'Clear phrases': 'Șterge frazele',
   'Favourite toy': 'Jucăria preferată', 'Living on your desktop for': 'Locuiește pe desktopul tău de', 'day': 'zi', 'days': 'zile',
   'Score': 'Scor',
 };
@@ -166,7 +166,7 @@ const ES = {
   'Jump': 'Salta', 'High five': 'Choca la pata', 'Follow me': 'Sígueme', 'Stretch': 'Estírate', 'Groom': 'Acicálate', 'Nap (recharge ⚡)': 'Siesta (recarga ⚡)',
   'Groom each other': 'Acicalarse', 'Cuddle nap together': 'Siesta abrazadas', 'Meow!': '¡Miau!', 'Purr': 'Ronronea', 'Chirp / trill': 'Trino', 'Yowl': 'Aullido',
   'Close': 'Cerrar', 'Today': 'Hoy', 'zoomies': 'correos', 'naps': 'siestas', 'pets': 'caricias', 'treats caught': 'premios cazados',
-  'games': 'juegos', 'best score': 'mejor puntuación', 'Name': 'Nombre', 'Save name': 'Guardar nombre', 'Your phrase': 'Tu frase',
+  'games': 'juegos', 'best score': 'mejor puntuación', 'Name': 'Nombre', 'Save name': 'Guardar nombre', 'Remove this cat': 'Quitar esta gata', 'Your phrase': 'Tu frase',
   'Add phrase': 'Añadir frase', 'Clear phrases': 'Borrar frases', 'Favourite toy': 'Juguete favorito',
   'Living on your desktop for': 'Viviendo en tu escritorio desde hace', 'day': 'día', 'days': 'días', 'Score': 'Puntuación',
 };
@@ -193,7 +193,7 @@ const FR = {
   'Jump': 'Saute', 'High five': 'Tape-m’en cinq', 'Follow me': 'Suis-moi', 'Stretch': 'Étire-toi', 'Groom': 'Toilette', 'Nap (recharge ⚡)': 'Sieste (recharge ⚡)',
   'Groom each other': 'Toilette mutuelle', 'Cuddle nap together': 'Sieste câlin', 'Meow!': 'Miaou !', 'Purr': 'Ronronne', 'Chirp / trill': 'Trille', 'Yowl': 'Miaulement',
   'Close': 'Fermer', 'Today': "Aujourd'hui", 'zoomies': 'courses folles', 'naps': 'siestes', 'pets': 'caresses', 'treats caught': 'friandises attrapées',
-  'games': 'jeux', 'best score': 'meilleur score', 'Name': 'Nom', 'Save name': 'Enregistrer le nom', 'Your phrase': 'Ta phrase',
+  'games': 'jeux', 'best score': 'meilleur score', 'Name': 'Nom', 'Save name': 'Enregistrer le nom', 'Remove this cat': 'Retirer cette chatte', 'Your phrase': 'Ta phrase',
   'Add phrase': 'Ajouter la phrase', 'Clear phrases': 'Effacer les phrases', 'Favourite toy': 'Jouet préféré',
   'Living on your desktop for': 'Sur ton bureau depuis', 'day': 'jour', 'days': 'jours', 'Score': 'Score',
 };
@@ -220,7 +220,7 @@ const DE = {
   'Jump': 'Spring', 'High five': 'High five', 'Follow me': 'Folge mir', 'Stretch': 'Streck dich', 'Groom': 'Putzen', 'Nap (recharge ⚡)': 'Schlaf (aufladen ⚡)',
   'Groom each other': 'Gegenseitig putzen', 'Cuddle nap together': 'Kuschelschlaf', 'Meow!': 'Miau!', 'Purr': 'Schnurren', 'Chirp / trill': 'Zwitschern', 'Yowl': 'Jaulen',
   'Close': 'Schließen', 'Today': 'Heute', 'zoomies': 'Zoomies', 'naps': 'Nickerchen', 'pets': 'Streicheleinheiten', 'treats caught': 'Leckerlis gefangen',
-  'games': 'Spiele', 'best score': 'Bestleistung', 'Name': 'Name', 'Save name': 'Name speichern', 'Your phrase': 'Dein Spruch',
+  'games': 'Spiele', 'best score': 'Bestleistung', 'Name': 'Name', 'Save name': 'Name speichern', 'Remove this cat': 'Diese Katze entfernen', 'Your phrase': 'Dein Spruch',
   'Add phrase': 'Spruch hinzufügen', 'Clear phrases': 'Sprüche löschen', 'Favourite toy': 'Lieblingsspielzeug',
   'Living on your desktop for': 'Lebt auf deinem Desktop seit', 'day': 'Tag', 'days': 'Tagen', 'Score': 'Punkte',
 };
@@ -1820,6 +1820,7 @@ function renderCard() {
       <div class="frm"><label>${esc(tr('Name'))}</label><input id="nm-in" maxlength="16" value="${esc(c.name)}"><button data-a="save-name">${esc(tr('Save name'))}</button></div>
       <div class="frm"><label>${esc(tr('Your phrase'))}</label><input id="ph-in" maxlength="40" placeholder="mrrp!"><button data-a="add-phrase">${esc(tr('Add phrase'))}</button></div>
       ${(S.phrases && S.phrases.length) ? `<p class="phl">${S.phrases.map(x => '“' + esc(x) + '”').join(' · ')}</p><button data-a="clear-phrases" class="clr">${esc(tr('Clear phrases'))}</button>` : ''}
+      ${profilesList().length > 1 ? `<button data-a="remove-cat" class="clr">🗑 ${esc(tr('Remove this cat'))}</button>` : ''}
       ${APP_VERSION ? `<p class="ver">Carol &amp; Mina v${esc(APP_VERSION)}</p>` : ''}
       </div>`;
   } else {
@@ -1912,6 +1913,17 @@ cardEl.addEventListener('click', e => {
   if (a === 'add-phrase') {
     const v = ((document.getElementById('ph-in') || {}).value || '').trim().slice(0, 40);
     if (v) { S.phrases = [...(S.phrases || []), v].slice(0, 20); api.setSettings({ phrases: S.phrases }); renderCard(); }
+    return;
+  }
+  if (a === 'remove-cat') {
+    const list = profilesList(); if (list.length <= 1) return;
+    const msg = S.lang === 'ro' ? `O scoți pe ${c.name} dintre pisicile de pe desktop?` : `Remove ${c.name} from your desktop cats?`;
+    if (!window.confirm(msg)) return;
+    let profiles = list.filter(p => p.uid !== c.id);
+    if (!profiles.some(p => p.enabled) && profiles[0]) profiles[0] = { ...profiles[0], enabled: true };
+    S.profiles = profiles;
+    api.setSettings({ profiles });
+    closeCard();
     return;
   }
   if (a === 'clear-phrases') { S.phrases = []; api.setSettings({ phrases: [] }); renderCard(); return; }
