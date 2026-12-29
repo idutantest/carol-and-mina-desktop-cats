@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.1
 
 - **Version info** — the installed version now shows in the tray/menu-bar
   tooltip on hover, as a "Version x.y.z" item in the app menu, and at the
