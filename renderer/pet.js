@@ -385,6 +385,7 @@ class Cat {
     this.puppetOf = null; // a borrowed cat doing something else is no longer borrowed
   }
   interrupt(genFn, prio = 1) {
+    this.dip = 0;
     if (this.held && prio < 3) return false;
     if (prio < this.prio) return false;
     this.run(genFn.call(this), prio); return true;
@@ -732,19 +733,31 @@ class Cat {
     const water = bowl.kind === 'water', key = water ? 'water' : 'bowl', stat = water ? 'water' : 'food';
     this.act = water ? 'going for a drink' : 'running to dinner';
     const side = bowl.users.indexOf(this) === 1 ? 1 : -1;
-    const tx = clamp(bowl.x + side * 62 * this.s, minX(), maxX());
+    const tx = clamp(bowl.x + side * 50 * this.s, minX(), maxX());
     yield* this.goToLine(tx, objY(bowl));
     this.setDir(sgn(bowl.x - this.x) || this.dir);
     this.act = water ? 'lapping water' : 'munching';
-    let t = 0;
-    while (world[key] === bowl && bowl.food > 0 && this.st[stat] < 99 && t < 14) {
-      this.x = clamp(bowl.x + side * 62 * this.s, minX(), maxX()); this.y = objY(bowl); // follows if the bowl is moved
+    let t = 0, phase = 0, pauseT = rnd(3, 5);
+    while (world[key] === bowl && bowl.food > 0 && (this.st[stat] < 99 || t < 6) && t < 14) { // at least ~6s at the bowl, even if not very hungry/thirsty
+      this.x = clamp(bowl.x + side * 50 * this.s, minX(), maxX()); this.y = objY(bowl); // follows if the bowl is moved
       this.setDir(sgn(bowl.x - this.x) || this.dir);
-      this.setAnim('stretch', [1, 2, 1, 2, 3, 2], 4, true);
-      const bite = this.dt * 9; bowl.food -= bite; this.bump(stat, bite * 1.4); t += this.dt;
-      if (!water && Math.random() < 0.03) addParticle('crumb', bowl.x + rnd(-10, 10) * this.s, objY(bowl) - 10 * this.s);
+      pauseT -= this.dt;
+      if (pauseT <= 0) { // lift the head, look around, swallow — then back down
+        this.dip = 0; this.setAnim('idle', [2, 3, 4, 3], 2.5, true);
+        if (water && Math.random() < 0.7) addParticle('drop', bowl.x - side * 18 * this.s, objY(bowl) - 26 * this.s);
+        yield* this.wait(rnd(0.7, 1.2)); pauseT = rnd(3, 5.5); phase = 0; continue;
+      }
+      // head dips to the bowl and bobs: fast little laps for water, slower chews for food
+      phase += this.dt * (water ? 3.2 : 1.7);
+      const bob = Math.abs(Math.sin(phase * Math.PI));
+      this.dip = (this.dip || 0) + ((0.74 + 0.26 * bob) - (this.dip || 0)) * Math.min(1, this.dt * 10);
+      this.setAnim('stretch', water ? [2, 3, 2, 3] : [1, 2, 3, 2], water ? 7 : 4, true);
+      const bite = this.dt * 9 * (0.4 + 0.6 * bob); bowl.food -= bite; this.bump(stat, bite * 1.4); t += this.dt;
+      if (water && Math.random() < 0.05) addParticle('drop', bowl.x + rnd(-14, 14) * this.s, objY(bowl) - 16 * this.s);
+      if (!water && Math.random() < 0.04) addParticle('crumb', bowl.x + rnd(-10, 10) * this.s, objY(bowl) - 12 * this.s);
       yield;
     }
+    this.dip = 0;
     bowl.users = bowl.users.filter(c => c !== this); if (!water) this.st.meals++;
     this.bump('happy', 6); addParticle('heart', this.x, this.y - this.h * 0.8);
     if (bowl.food <= 0 && world[key] === bowl) bowl.emptyT = 0;
@@ -1032,6 +1045,7 @@ class Cat {
     if (this.held || Math.abs(this.angle) > 0.002) { // pivot at scruff while carried
       ctx.translate(px, py - h * 0.85); ctx.rotate(this.angle); ctx.translate(0, h * 0.85);
     } else ctx.translate(px, py);
+    if (this.dip) { ctx.translate(this.dir * this.dip * 7 * s, this.dip * 5 * s); ctx.rotate(this.dir * this.dip * 0.07); } // head dips toward the bowl while eating/drinking
     if (this.isFlipped()) ctx.scale(-1, 1);
     if (this.cur.name === 'sleep') { const b = Math.sin(performance.now() / 1000 * 2.2); ctx.scale(1 + 0.006 * b, 1 + 0.022 * b); } // slow breathing: the body stays put, only the chest rises and falls
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; // painted artwork: smooth scaling, no blocky pixels
@@ -1053,6 +1067,7 @@ function addParticle(type, x, y) {
   const p = { type, x, y, vx: rnd(-14, 14), vy: -rnd(38, 60), life: 0, max: type === 'z' ? 2.6 : 1.5 };
   if (type === 'spark') { p.vx = rnd(-8, 8); p.vy = -rnd(6, 18); p.max = 0.9; }
   if (type === 'crumb') { p.vx = rnd(-30, 30); p.vy = -rnd(30, 60); p.max = 0.5; }
+  if (type === 'drop') { p.vx = rnd(-6, 6); p.vy = rnd(5, 25); p.max = 0.45; }
   world.particles.push(p);
 }
 function say(cat, text, life) {
@@ -1063,7 +1078,7 @@ function say(cat, text, life) {
 }
 function spawnDust(x, y, s) { for (let i = 0; i < 4; i++) world.particles.push({ type: 'dust', x: x + rnd(-20, 20) * s, y: y - 2, vx: rnd(-40, 40), vy: -rnd(8, 24), life: 0, max: 0.45 }); }
 function updateParticles(dt) {
-  for (const p of world.particles) { p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.type === 'crumb') p.vy += 300 * dt; if (p.type === 'heart' || p.type === 'z') p.vx += Math.sin(p.life * 6) * 20 * dt; }
+  for (const p of world.particles) { p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.type === 'crumb' || p.type === 'drop') p.vy += 300 * dt; if (p.type === 'heart' || p.type === 'z') p.vx += Math.sin(p.life * 6) * 20 * dt; }
   world.particles = world.particles.filter(p => p.life < p.max);
 }
 function drawParticles(dirty) {
@@ -1086,6 +1101,7 @@ function drawParticles(dirty) {
       ctx.beginPath(); ctx.moveTo(p.x - 5, by + bh - 1); ctx.lineTo(p.x, by + bh + 7); ctx.lineTo(p.x + 5, by + bh - 1); ctx.fill();
       ctx.fillStyle = '#4a3a2a'; ctx.textBaseline = 'middle'; ctx.fillText(p.text, bx + pad, by + bh / 2 + 1); ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = 1;
       dirty.push({ x: bx - 6, y: by - 12, w: tw + pad * 2 + 12, h: bh + 30 }); continue;
+    } else if (p.type === 'drop') { ctx.globalAlpha = a; ctx.fillStyle = '#7fc4e8'; ctx.beginPath(); ctx.ellipse(Math.round(p.x), Math.round(p.y), 2, 3.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
     } else if (p.type === 'crumb') { ctx.globalAlpha = a; ctx.fillStyle = '#b07a3a'; ctx.fillRect(Math.round(p.x), Math.round(p.y), 3, 3); ctx.globalAlpha = 1;
     } else { ctx.globalAlpha = a * 0.5; ctx.fillStyle = '#e8e2d6'; ctx.fillRect(Math.round(p.x), Math.round(p.y), 4, 4); ctx.globalAlpha = 1; }
     dirty.push({ x: p.x - 30, y: p.y - 40, w: 80, h: 80 });

@@ -3,6 +3,7 @@
 ## 3.1.0
 
 - Carol and Mina are now labelled by their breed — Persian — in the breed gallery and care card, with Persian breed details in their bios and calmer, Persian-like traits.
+- More realistic eating and drinking: cats stand closer, dip their head to the bowl and bob — fast little laps for water (with droplets), slower chews for food (with crumbs) — pausing now and then to lift their head and look around.
 
 ## 3.0.0
 

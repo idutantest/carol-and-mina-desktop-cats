@@ -22,7 +22,7 @@ Install steps per platform are at the bottom of this README
 
 ## What's new in 3.1
 
-- Carol and Mina are labelled by their breed — **Persian** — with Persian details in their bios. / Carol și Mina sunt etichetați după rasă — **persani** — cu detalii despre rasă în biografii.
+- Carol and Mina are labelled by their breed — **Persian** — with Persian details in their bios. Eating and drinking look more realistic: head dipped to the bowl, lapping/chewing bobs, droplets and crumbs, pauses to look around. / Carol și Mina sunt etichetați după rasă — **persani** — cu detalii despre rasă în biografii. Mâncatul și băutul arată mai realist: cap aplecat spre castron, mișcări de lins/mestecat, picături și firimituri, pauze de privit în jur.
 
 ## What's new in 3.0
 
