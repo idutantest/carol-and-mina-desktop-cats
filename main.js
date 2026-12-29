@@ -221,6 +221,7 @@ function startPolling() {
 
 // ---------- update check (GitHub Releases) ----------
 let updateInfo = null; // { version, url } when a newer release exists
+let updateNotified = null; // version already announced with a speech bubble this run
 function newerVersion(a, b) { // is a > b ? (x.y.z)
   const pa = String(a).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
   const pb = String(b).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
@@ -245,6 +246,10 @@ function checkForUpdates() {
           } else updateInfo = null;
         } catch (e) { /* ignore: offline or rate-limited */ }
         rebuildTray();
+        if (updateInfo && updateNotified !== updateInfo.version) {
+          updateNotified = updateInfo.version;
+          sendCmd({ cmd: 'update-available', version: updateInfo.version });
+        }
       });
     });
     req.on('timeout', () => req.destroy());
@@ -531,7 +536,8 @@ app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Alt+P', toggleVisible);
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, repositionWindow);
   setAutostart(settings.autostart); // refreshes the path in case the folder was moved
-  setTimeout(checkForUpdates, 3000);
+  setTimeout(checkForUpdates, 3000); // automatic check at startup
+  setInterval(checkForUpdates, 6 * 60 * 60 * 1000); // and every 6 hours while running
 });
 app.on('second-instance', () => { if (win) { settings.visible = true; win.showInactive(); } });
 app.on('window-all-closed', () => { /* keep running in the tray */ });

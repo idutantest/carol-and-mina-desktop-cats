@@ -975,11 +975,11 @@ function addParticle(type, x, y) {
   if (type === 'crumb') { p.vx = rnd(-30, 30); p.vy = -rnd(30, 60); p.max = 0.5; }
   world.particles.push(p);
 }
-function say(cat, text) {
+function say(cat, text, life) {
   if (quietNow()) return; // quiet hours: no bubbles, no sounds
   sound(cat, soundForText(text));
   const shown = (S.phrases && S.phrases.includes(text)) ? text : tr(text);
-  world.particles.push({ type: 'say', text: shown, cat, x: cat.x, y: cat.y - cat.h - 6 * cat.s, vx: 0, vy: -6, life: 0, max: 2.4 });
+  world.particles.push({ type: 'say', text: shown, cat, x: cat.x, y: cat.y - cat.h - 6 * cat.s, vx: 0, vy: -6, life: 0, max: life || 2.4 });
 }
 function spawnDust(x, y, s) { for (let i = 0; i < 4; i++) world.particles.push({ type: 'dust', x: x + rnd(-20, 20) * s, y: y - 2, vx: rnd(-40, 40), vy: -rnd(8, 24), life: 0, max: 0.45 }); }
 function updateParticles(dt) {
@@ -1789,7 +1789,15 @@ function quietTransition() {
 }
 api.onSettings(s => { const sizeChanged = s.size !== S.size, langChanged = s.lang !== S.lang; S = s; if (langChanged && card.cat) renderCard(); if (sizeChanged) world.cats.forEach(c => { c.y = c.perched ? c.y : floorY(); }); syncCats(); quietTransition(); });
 api.onInit(d => { L = d.layout; S = d.settings; if (d.version) APP_VERSION = d.version; resize(); syncCats(); });
-api.onCmd(m => { if (m.cmd === 'action') doAction(m.cat, m.action); });
+api.onCmd(m => {
+  if (m.cmd === 'action') doAction(m.cat, m.action);
+  if (m.cmd === 'update-available') {
+    const cat = world.cats.find(c => !c.sleeping) || world.cats[0];
+    const msg = { en: `⬆ New version v${m.version} is out!`, ro: `⬆ A apărut versiunea v${m.version}!`,
+      es: `⬆ ¡Nueva versión v${m.version}!`, fr: `⬆ Nouvelle version v${m.version} !`, de: `⬆ Neue Version v${m.version}!` }[S.lang] || `⬆ New version v${m.version} is out!`;
+    if (cat) { say(cat, msg, 6); setTimeout(() => say(cat, { en: 'Menu → ⬆ Update', ro: 'Meniu → ⬆ Actualizare', es: 'Menú → ⬆ Actualizar', fr: 'Menu → ⬆ Mettre à jour', de: 'Menü → ⬆ Update' }[S.lang] || 'Menu → ⬆ Update', 5), 3200); }
+  }
+});
 window.addEventListener('keydown', e => { if (e.key === 'Escape') closeCard(); });
 
 function resize() {

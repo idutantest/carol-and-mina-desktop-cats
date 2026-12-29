@@ -6,6 +6,9 @@
   running now closes the old instance automatically (found via pid file or
   process name) and keeps the profile: settings, cat names, disabled cats,
   autostart and care stats are preserved.
+- **Visible update notice** — the automatic update check (at startup and
+  every 6 hours) now also announces a new version with a cat speech bubble,
+  not only a menu item.
 
 ## 2.0.1
 
