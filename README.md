@@ -215,6 +215,8 @@ Download from the [Releases page](https://github.com/ionutmariusdutan/carol-and-
   **Upgrading on macOS:** quit the app manually first (menu/tray → Quit), copy the new
   `Carol and Mina.app` from Downloads into Applications and confirm **Replace** when macOS
   asks, then finish with **Settings → Privacy & Security → Open Anyway**. Your profile is kept.
+  ⚠️ If macOS shows a dialog with **Move to Trash** and **Done**, click **Done** — never
+  **Move to Trash** — then go to **Settings → Privacy & Security → Open Anyway**.
 * **Linux:** download the `.AppImage` (x64 or arm64), make it executable and run it — no install needed.
   Debian/Ubuntu users can instead install the `.deb`: `sudo apt install ./carol-and-mina-desktop-pets_4.0.1_amd64.deb`
   ```bash
