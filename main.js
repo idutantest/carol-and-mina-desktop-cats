@@ -66,6 +66,18 @@ function setAutostart(on) {
       app.setLoginItemSettings({ openAtLogin: !!on, path: exe, args, name: 'Carol and Mina' });
       return;
     }
+    if (process.platform === 'linux') {
+      // XDG autostart entry; AppImage runs from a temp mount, so register the real .AppImage file
+      const dir = path.join(app.getPath('home'), '.config', 'autostart');
+      const f = path.join(dir, 'carol-and-mina.desktop');
+      if (on) {
+        const exe = process.env.APPIMAGE || process.execPath;
+        const args = app.isPackaged ? '' : ' "' + app.getAppPath() + '"';
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(f, `[Desktop Entry]\nType=Application\nName=Carol and Mina\nExec="${exe}"${args}\nX-GNOME-Autostart-enabled=true\n`);
+      } else if (fs.existsSync(f)) fs.unlinkSync(f);
+      return;
+    }
     app.setLoginItemSettings({ openAtLogin: !!on }); // packaged macOS app
   } catch (e) { console.error('autostart', e); }
 }

@@ -1,4 +1,4 @@
-# Carol & Mina – desktop pets (Windows + macOS)
+# Carol & Mina – desktop pets (Windows, macOS & Linux)
 
 Two pixel-art cats that live on your screen: they walk, run, jump, stretch, groom, nap on the
 taskbar/Dock edge, chase your cursor, play with a ball and with each other.
@@ -32,7 +32,7 @@ the window only becomes clickable while your mouse is directly over a cat.
 * **Start automatically with your computer** — optionally configure the app to launch
   itself at startup/login, so Carol and Mina are already on your desktop when you sign in
   (right-click the tray/menu-bar icon → *Start automatically when I log in*; works on
-  Windows and macOS, both for the built app and when running from source).
+  Windows, macOS and Linux, both for the built app and when running from source).
 * **Make it yours** — cat size, which cats show, cursor-chase frequency, which display
   they live on, and hide/show anywhere with **Ctrl+Alt+P** (Cmd+Alt+P on Mac).
 
@@ -50,17 +50,36 @@ the window only becomes clickable while your mouse is directly over a cat.
 **În română** — the whole interface in Romanian (Tricks tab shown).
 ![Interfața în română: cardul Minei pe tab-ul Trucuri](docs/screenshot-ro.png)
 
-## Run it
+**On Windows** — roaming the taskbar.
+![Carol and Mina on a Windows desktop, above the taskbar](docs/screenshot-windows.png)
+
+**On Linux** — supervising your terminal (AppImage, no install).
+![Carol and Mina on a Linux desktop next to a terminal](docs/screenshot-linux.png)
+
+**Zoomies!** — both cats in full sprint.
+![Carol and Mina sprinting at each other with the ball](docs/screenshot-zoomies.png)
+
+**Jump & high five** — tricks in action.
+![Mina mid-jump while Carol gives a high five](docs/screenshot-jump.png)
+
+## Download
+Ready-made apps for Windows, macOS and Linux are on the
+[Releases page](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/latest) —
+no Node.js needed. Install steps per platform are at the bottom of this README
+([Prebuilt apps](#prebuilt-apps-if-you-downloaded-them)).
+
+## Run it (from source)
 Needs [Node.js](https://nodejs.org) (LTS) once.
 
 * **Windows:** double-click `start-windows.bat`
 * **macOS:** double-click `start-mac.command` (first time: right-click → Open)
-* or in a terminal: `npm install` then `npm start`
+* **Linux:** in a terminal: `npm install` then `npm start`
+* or in a terminal on any platform: `npm install` then `npm start`
 
 A cat-face icon appears in the system tray / menu bar. Right-click it (or right-click a cat) for the menu.
 **Start at login:** right-click the tray / menu-bar icon → *Start automatically when I log in*. It works both for the built app
 and when you run from this folder (on a Mac it adds `~/Library/LaunchAgents/com.carolandmina.deskpets.plist`; on Windows a
-Startup entry). Untick it to remove. If you move the folder later, open the app once from the new place so it updates the path.
+Startup entry; on Linux `~/.config/autostart/carol-and-mina.desktop`). Untick it to remove. If you move the folder later, open the app once from the new place so it updates the path.
 
 **Language:** menu → *Language / Limbă* → English or Română (menus, care card, status lines and speech bubbles).
 
@@ -68,7 +87,8 @@ Hide/show cats anywhere with **Ctrl+Alt+P** (Cmd+Alt+P on Mac).
 
 ## Make a standalone app (no Node needed afterwards)
 * Windows: `npm run dist:win`  → `dist/Carol and Mina*.exe` (portable)
-* macOS:   `npm run dist:mac`  → `dist/*.dmg` (build this on a Mac; unsigned, so right-click → Open the first time)
+* macOS:   `npm run dist:mac`  → `dist/*.dmg` + zip (build this on a Mac; unsigned, so right-click → Open the first time)
+* Linux:   `npm run dist:linux` → `dist/*.AppImage`
 
 ## How to play
 | You do | Cat does |
@@ -120,7 +140,20 @@ Cats rest on the top edge of the taskbar / Dock (the work-area edge), nap there,
 * Multi-monitor: the cats live on one display; pick it in the menu → Display.
 
 ## Prebuilt apps (if you downloaded them)
-* **Windows:** unzip `Carol-and-Mina-windows-x64.zip`, run `Carol and Mina.exe` (SmartScreen: More info → Run anyway; it is unsigned).
+Download from the [Releases page](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/latest).
+* **Windows:** download the portable `.exe` and double-click it — nothing to install
+  (SmartScreen: More info → Run anyway; it is unsigned).
 * **macOS:** unzip the arm64 (Apple Silicon) or x64 (Intel) zip. These were built on Linux so they are not code-signed. In Terminal run:
   `xattr -cr "Carol and Mina.app" && codesign --force --deep --sign - "Carol and Mina.app"` then open it.
   If that is any trouble, `start-mac.command` (run from source) is the reliable route.
+* **Linux:** download the `.AppImage`, make it executable and run it — no install needed:
+  ```bash
+  chmod +x "Carol and Mina-1.7.0.AppImage"
+  ./"Carol and Mina-1.7.0.AppImage"
+  ```
+  Or right-click the file → Properties → Permissions → *Allow executing file as program*, then double-click it.
+  To start it automatically at login, right-click the tray icon → *Start automatically when I log in*
+  (this writes `~/.config/autostart/carol-and-mina.desktop`; untick to remove).
+  Works best on X11; on Wayland it runs through XWayland, so the cats may not stay above every window
+  or follow you across workspaces. If the tray icon does not show, right-click a cat for the menu,
+  and use **Ctrl+Alt+P** to hide/show them.
