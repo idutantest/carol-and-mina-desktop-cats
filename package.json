@@ -45,6 +45,9 @@
         "libuuid1",
         "libsecret-1-0"
       ]
+    },
+    "appImage": {
+      "compression": "xz"
     }
   },
   "description": "Carol and Mina, two pixel-art cats that live on your desktop (Windows, macOS and Linux).",
