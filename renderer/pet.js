@@ -39,7 +39,8 @@ for (const cat of Object.keys(META)) {
 }
 
 // ---------------- world ----------------
-const world = { cats: [], ball: null, particles: [], bowl: null, treats: [], laser: null, feather: null, water: null, box: null, scratch: null, game: null };
+const world = { cats: [], ball: null, particles: [], bowl: null, bowl2: null, treats: [], laser: null, feather: null, water: null, water2: null, box: null, scratch: null, game: null };
+const bowlsOf = kind => (kind === 'water' ? [world.water, world.water2] : [world.bowl, world.bowl2]).filter(Boolean);
 const BREEDS = Array.isArray(window.PET_BREEDS) ? window.PET_BREEDS : [];
 const DEFAULT_TRAITS = { energy: 1, vocal: 1, social: 1, size: 1 };
 function normaliseTraits(traits) {
@@ -745,7 +746,7 @@ class Cat {
     this.setDir(sgn(bowl.x - this.x) || this.dir);
     this.act = water ? 'lapping water' : 'munching';
     let t = 0, phase = 0, pauseT = rnd(3, 5);
-    while (world[key] === bowl && bowl.food > 0 && (this.st[stat] < 99 || t < 6) && t < 14) { // at least ~6s at the bowl, even if not very hungry/thirsty
+    while (bowlsOf(bowl.kind).includes(bowl) && bowl.food > 0 && (this.st[stat] < 99 || t < 6) && t < 14) { // at least ~6s at the bowl, even if not very hungry/thirsty
       this.x = clamp(bowl.x + side * 50 * this.s, minX(), maxX()); this.y = objY(bowl); // follows if the bowl is moved
       this.setDir(sgn(bowl.x - this.x) || this.dir);
       pauseT -= this.dt;
@@ -767,7 +768,7 @@ class Cat {
     this.dip = 0;
     bowl.users = bowl.users.filter(c => c !== this); if (!water) this.st.meals++;
     this.bump('happy', 6); addParticle('heart', this.x, this.y - this.h * 0.8);
-    if (bowl.food <= 0 && world[key] === bowl) bowl.emptyT = 0;
+    if (bowl.food <= 0) bowl.emptyT = 0;
     if (this.y < floorY() - 4) yield* this.comeDown();
     yield* this.groom();
   }
@@ -946,14 +947,14 @@ class Cat {
       watch: cursor.inside ? (st.happy < 40 ? 14 : 7) : 0,
       buddy: buddy ? 6 * socialTrait : 0, ball: ball ? 60 : 0,
       social: buddy && !buddy.sleeping && buddy.prio === 0 && buddy.y >= floorY() - 4 ? 16 * socialTrait : 0,
-      eat: bowl && bowl.food > 0 && st.food < 85 ? 70 : 0,
-      drink: world.water && world.water.food > 0 && st.water < 85 ? 70 : 0,
+      eat: bowlsOf('food').some(b => b.food > 0) && st.food < 85 ? 70 : 0,
+      drink: bowlsOf('water').some(b => b.food > 0) && st.water < 85 ? 70 : 0,
     };
     if (!cursor.inside) w.chase = 0;
     if (quietNow()) { // quiet hours: mostly sleep, no zoomies/chasing/social games
       for (const k in w) w[k] = 0;
       w.sleep = 90; w.idle = 6; w.groom = 2; w.eat = bowl && bowl.food > 0 && st.food < 60 ? 25 : 0;
-      w.drink = world.water && world.water.food > 0 && st.water < 60 ? 25 : 0;
+      w.drink = bowlsOf('water').some(b => b.food > 0) && st.water < 60 ? 25 : 0;
     }
     let tot = 0; for (const k in w) tot += w[k];
     let r = Math.random() * tot, choice = 'idle';
@@ -973,8 +974,8 @@ class Cat {
         if (buddy && !buddy.sleeping && buddy.prio === 0 && Math.random() < clamp(0.8 * buddy.traits.energy, 0.1, 0.95)) buddy.interrupt(function* () { yield* this.wait(0.4); yield* this.zoomies(rnd(5, 9), self); }, 1);
         yield* this.zoomies(); break;
       case 'watch': yield* this.watchCursor(); break;
-      case 'eat': if (!bowl.users.includes(this)) bowl.users.push(this); yield* this.eatFrom(bowl); break;
-      case 'drink': { const wb = world.water; if (!wb.users.includes(this)) wb.users.push(this); yield* this.eatFrom(wb); break; }
+      case 'eat': { const b = bowlsOf('food').sort((a, c) => a.users.length - c.users.length)[0]; if (b) { if (!b.users.includes(this)) b.users.push(this); yield* this.eatFrom(b); } break; }
+      case 'drink': { const wb = bowlsOf('water').sort((a, c) => a.users.length - c.users.length)[0]; if (wb) { if (!wb.users.includes(this)) wb.users.push(this); yield* this.eatFrom(wb); } break; }
       case 'look': yield* this.look(); break;
       case 'groom': yield* this.groom(); break;
       case 'stretch': yield* this.stretch(); break;
@@ -1309,12 +1310,22 @@ const FEATHER = ['....a', '...ab', '..abb', '.abbc', 'abbc.', 'abc..', 'ac...', 
 const FEATHERPAL = { a: '#5b3f8c', b: '#a77be0', c: '#e9d8ff' };
 
 function spawnBowl(kind = 'food') {
-  const key = kind === 'water' ? 'water' : 'bowl'; const other = world[key === 'water' ? 'bowl' : 'water'];
+  // Up to two bowls of each kind, so cats can each have their own.
+  const keys = kind === 'water' ? ['water', 'water2'] : ['bowl', 'bowl2'];
+  const key = keys.find(k => !world[k]) || keys[0];
+  const others = [world.bowl, world.bowl2, world.water, world.water2].filter(Boolean);
   const c = world.cats[0];
   const x = cursor.inside ? clamp(cursor.x, minX() + 60, maxX() - 60) : (c ? clamp(c.x + 160 * S.size, minX() + 60, maxX() - 60) : L.wa.x + L.wa.w / 2);
-  let bx = x; if (other && Math.abs(other.x - bx) < 140 * S.size) bx = clamp(other.x + (other.x > (minX() + maxX()) / 2 ? -1 : 1) * 150 * S.size, minX() + 60, maxX() - 60);
+  let bx = x;
+  for (const o of others) if (Math.abs(o.x - bx) < 150 * S.size) bx = clamp(o.x + (o.x > (minX() + maxX()) / 2 ? -1 : 1) * 170 * S.size, minX() + 60, maxX() - 60);
   const b = world[key] = { kind, x: bx, y: floorY(), food: 100, users: [], emptyT: -1 };
-  world.cats.forEach((cat, i) => { if (!cat.held && !/dinner|drink|munching|lapping/.test(cat.act)) { b.users.push(cat); cat.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); if (this.sleeping) yield* this.wakeUp(); say(this, kind === 'water' ? (i ? 'slurp' : 'water!') : (i ? 'mew!' : 'dinner!')); if (i) yield* this.wait(0.4); yield* this.eatFrom(b); }, 2); } });
+  const all = bowlsOf(kind);
+  world.cats.forEach((cat, i) => {
+    if (cat.held) return;
+    const mine = all[i % all.length];
+    if (!mine.users.includes(cat)) mine.users.push(cat);
+    cat.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); if (this.sleeping) yield* this.wakeUp(); say(this, kind === 'water' ? (i ? 'slurp' : 'water!') : (i ? 'mew!' : 'dinner!')); if (i) yield* this.wait(0.4); yield* this.eatFrom(mine); }, 2);
+  });
 }
 function dropTreat(forCat) {
   const c = forCat || pick(world.cats);
@@ -1342,7 +1353,7 @@ function updateToys(dt) {
     if (!tr.landed) { tr.vy += 1600 * s * dt; tr.y += tr.vy * dt; tr.rot = (tr.rot || 0) + (tr.vr || 0) * dt; if (tr.y >= floorY() - 6 * s) { tr.y = floorY() - 6 * s; tr.landed = true; tr.rot = Math.round(tr.rot / Math.PI) * Math.PI + rnd(-0.15, 0.15); spawnDust(tr.x, floorY(), s * 0.6); } }
   }
   world.treats = world.treats.filter(t => t.age < 40);
-  for (const key of ['bowl', 'water']) { const b = world[key]; if (b && b.food <= 0) { b.emptyT = (b.emptyT < 0 ? 0 : b.emptyT) + dt; if (b.emptyT > 8) world[key] = null; } }
+  for (const key of ['bowl', 'bowl2', 'water', 'water2']) { const b = world[key]; if (b && b.food <= 0) { b.emptyT = (b.emptyT < 0 ? 0 : b.emptyT) + dt; if (b.emptyT > 8) world[key] = null; } }
   const lz = world.laser;
   if (lz) {
     if (now > lz.until) { world.laser = null; }
@@ -1682,7 +1693,7 @@ function drawTreat(tr, s) { // baked biscuit: fish, star or heart, like real cat
 }
 function drawToys(dirty) {
   const s = S.size; const px = Math.max(3, Math.round(3.6 * s)), spx = Math.max(2, Math.round(3 * s));
-  for (const b of [world.bowl, world.water]) { if (b) dirty.push(drawBowl(b, s)); }
+  for (const b of [world.bowl, world.bowl2, world.water, world.water2]) { if (b) dirty.push(drawBowl(b, s)); }
   for (const tr of world.treats) {
     drawTreat(tr, s);
     dirty.push({ x: tr.x - 24 * s, y: tr.y - 40 * s, w: 48 * s, h: 80 * s });
@@ -1954,7 +1965,7 @@ function toyAt(x, y) {
   const s = S.size;
   if (world.scratch && Math.abs(x - world.scratch.x) < 34 * s && y > objY(world.scratch) - 104 * s && y < objY(world.scratch) + 6) return world.scratch;
   if (world.box && Math.abs(x - world.box.x) < 58 * s && y > objY(world.box) - 72 * s && y < objY(world.box) + 6) return world.box;
-  for (const b of [world.bowl, world.water]) if (b && Math.abs(x - b.x) < 40 * s && y > objY(b) - 76 * s && y < objY(b) + 6) return b;
+  for (const b of [world.bowl, world.bowl2, world.water, world.water2]) if (b && Math.abs(x - b.x) < 40 * s && y > objY(b) - 76 * s && y < objY(b) + 6) return b;
   return null;
 }
 function setInteractive(v) { if (v !== interactiveNow) { interactiveNow = v; api.setInteractive(v); } }

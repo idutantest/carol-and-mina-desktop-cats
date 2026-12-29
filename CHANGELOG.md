@@ -5,6 +5,8 @@
 - Diagnostic log (`app.log` in the app data folder): start line, per-minute
   heartbeat with each cat's position/activity, renderer errors. New
   "Open logs folder" item in the app menu.
+- Two bowls: pressing Dinner/Water again adds a second bowl/fountain, and
+  cats split between them, each with her own.
 - Sleeping cats no longer lie on top of each other: cuddle naps are side
   by side, and a cat shuffles to a free spot before sleeping.
 - The update notice is now sticky for 30 minutes and cannot be overwritten
