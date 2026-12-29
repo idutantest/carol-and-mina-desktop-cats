@@ -631,16 +631,25 @@ class Cat {
   *useScratch(post) {
     this.act = 'scratching';
     const side = this.x < post.x ? -1 : 1;
-    yield* this.goToLine(post.x + side * 52 * this.s, objY(post));
+    yield* this.goToLine(post.x + side * 40 * this.s, objY(post));
     if (world.scratch !== post) { if (this.y < floorY() - 4) yield* this.comeDown(); return; }
-    this.setDir(-side);
     let t = 0;
     while (world.scratch === post && performance.now() < post.until && t < 18) {
-      yield* this.playOnce('stretch', [1, 2, 3, 4, 3, 2], 5); // paws up the post
-      yield* this.playOnce('play', [1, 2, 3, 2], 7);
-      t += 2.2;
-      if (Math.random() < 0.6) spawnDust(post.x, objY(post) - 30 * this.s, this.s * 0.7);
-      this.x = clamp(post.x + side * 52 * this.s, minX(), maxX()); this.y = objY(post);
+      // Stand close, facing the post, paws up on it (play sprites mirrored so
+      // the raised paw points at the post, not away from it), then a stretch.
+      this.x = clamp(post.x + side * 40 * this.s, minX(), maxX()); this.y = objY(post);
+      this.faceForPlay(post);
+      this.setAnim('play', [1, 2, 3, 4, 3, 2], 8, true);
+      let u = 0;
+      while (u < 1.8 && world.scratch === post) {
+        this.x = clamp(post.x + side * 40 * this.s, minX(), maxX()); this.y = objY(post); this.faceForPlay(post);
+        if (Math.random() < 0.25) spawnDust(post.x, objY(post) - rnd(35, 75) * this.s, this.s * 0.6); // sisal bits
+        yield; u += this.dt; t += this.dt;
+      }
+      if (world.scratch !== post) break;
+      this.setDir(-side); // stretch bow toward the post
+      yield* this.playOnce('stretch', [1, 2, 3, 4, 3, 2], 5);
+      t += 1.2;
     }
     if (world.scratch === post) world.scratch = null;
     this.bump('happy', 6);
