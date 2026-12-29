@@ -36,6 +36,20 @@ the window only becomes clickable while your mouse is directly over a cat.
 * **Make it yours** — cat size, which cats show, cursor-chase frequency, which display
   they live on, and hide/show anywhere with **Ctrl+Alt+P** (Cmd+Alt+P on Mac).
 
+## Screenshots
+
+**Playing** — chasing the ball and hunting the laser dot.
+![Carol running after the ball while Mina hunts the laser dot](docs/screenshot-play.png)
+
+**Food & water** — the care card's Food tab, dinner bowl and water fountain.
+![Carol's care card on the Food tab, with dinner bowl and water fountain](docs/screenshot-food.png)
+
+**Nap time** — sleeping recharges the energy battery.
+![Carol and Mina asleep, energy batteries recharging](docs/screenshot-nap.png)
+
+**În română** — the whole interface in Romanian (Tricks tab shown).
+![Interfața în română: cardul Minei pe tab-ul Trucuri](docs/screenshot-ro.png)
+
 ## Run it
 Needs [Node.js](https://nodejs.org) (LTS) once.
 
