@@ -213,7 +213,8 @@ certificate by [SignPath Foundation](https://signpath.org/).
 See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for team roles, the build
 and signing process, and the privacy statement.
 
-> Status: the SignPath Foundation application has been submitted and is under
-> review. Until it is approved, Windows builds are **not yet signed**, so
-> Windows shows "Unknown publisher" and SmartScreen warnings (see the
-> download steps above).
+> Status: our SignPath Foundation application was not approved yet (the
+> project needs more public visibility first), so Windows builds are
+> **not yet signed** and Windows shows "Unknown publisher" and SmartScreen
+> warnings (see the download steps above). We plan to reapply as the
+> project grows.
