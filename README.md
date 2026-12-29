@@ -22,6 +22,8 @@ Install steps per platform are at the bottom of this README
 
 ## What's new in 3.0
 
+![All available cats: Carol, Mina and the 8 new breeds](docs/breeds-v3.png)
+
 * **Add cats by breed** — besides Carol and Mina (Persians), you can now add cats from
   **8 breeds**: Russian Blue, Abyssinian, American Shorthair, Birman, Bombay,
   British Longhair, British Shorthair and Burmese — each with her own sprites, bio,
