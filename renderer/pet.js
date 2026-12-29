@@ -1,0 +1,1507 @@
+// Carol & Mina - behaviour engine + renderer.
+// Cat behaviours are small generator "scripts" (yield = wait one frame), so transitions
+// (sit -> crouch -> leap -> land -> sit) read naturally and can be interrupted at any time.
+(() => {
+'use strict';
+const api = window.deskpet || {
+  onInit() {}, onLayout() {}, onCursor() {}, onSettings() {}, onCmd() {}, setInteractive() {}, contextMenu() {}, quit() {},
+};
+const META = window.PET_META;
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let L = { w: innerWidth, h: innerHeight, wa: { x: 0, y: 0, w: innerWidth, h: innerHeight }, dpr: 1 };
+let S = { cats: ['carol', 'mina'], size: 1, chase: 'sometimes', battery: true, sound: 'quiet', lang: 'en' };
+const cursor = { x: -9999, y: -9999, px: -9999, py: -9999, speed: 0, still: 0, inside: false };
+
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const sgn = v => (v < 0 ? -1 : 1);
+
+// ---------------- assets ----------------
+const SPR = {}; // SPR[cat][anim][i] = {img, mask}
+function decodeMask(b64) { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+let loaded = 0, toLoad = 0, ready = false;
+for (const cat of Object.keys(META)) {
+  SPR[cat] = {};
+  for (const [an, n] of Object.entries(META[cat].frames)) {
+    SPR[cat][an] = [];
+    for (let i = 0; i < n; i++) {
+      toLoad++;
+      const img = new Image();
+      img.onload = () => { if (++loaded === toLoad) ready = true; };
+      img.src = `../assets/${cat}/${an}_${i}.png`;
+      SPR[cat][an].push({ img, mask: decodeMask(META[cat].masks[an][i]) });
+    }
+  }
+}
+
+// ---------------- world ----------------
+const world = { cats: [], ball: null, particles: [], bowl: null, treats: [], laser: null, feather: null, water: null };
+const id2name = id => ({ carol: 'Carol', mina: 'Mina' })[id] || id;
+const floorY = () => L.wa.y + L.wa.h;
+const minX = () => L.wa.x + 30 * S.size;
+const maxX = () => L.wa.x + L.wa.w - 30 * S.size;
+const G = 2200; // px/s^2 (scaled by size below)
+
+// pixel art bits
+const HEART = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
+const BALL = ['..aaaa..', '.abbbba.', 'abbccbba', 'abcccdba', 'abccddba', 'abbddbba', '.abbbba.', '..aaaa..'];
+const BALLPAL = { a: '#8a2d2d', b: '#e5533d', c: '#ff9a7a', d: '#c43c2c' };
+function drawBits(rows, pal, x, y, px, alpha = 1) {
+  ctx.globalAlpha = alpha;
+  for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) {
+    const ch = rows[r][c]; if (ch === '.') continue;
+    ctx.fillStyle = pal[ch] || pal; ctx.fillRect(x + c * px, y + r * px, px, px);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------------- language (English / Română) ----------------
+// Text is written in English in the code; tr() swaps in the Romanian when the menu says so.
+const RO = {
+  // status lines
+  'wheee, put me down!': 'uiii, lasă-mă jos!', 'sleeping... zzz': 'doarme... zzz', 'is hungry': 'îi e foame', 'is thirsty': 'îi e sete',
+  'is sleepy': 'îi e somn', 'wants attention': 'vrea atenție', 'enjoying the view': 'admiră priveliștea', 'purring': 'toarce',
+  'chilling': 'se relaxează', 'thinking about fish': 'se gândește la pește', 'watching you work': 'te privește cum lucrezi', 'wagging her tail': 'dă din coadă',
+  'going for the treat': 'merge după recompensă', 'has the zoomies!': 'are fuga nebună!', 'high five!': 'bate palma!', 'is a bit annoyed': 'e puțin supărată',
+  'loves you': 'te iubește', 'nom nom': 'ham ham', 'playing with the ball': 'se joacă cu mingea', 'running around': 'aleargă de colo-colo',
+  'following you': 'te urmează', 'watching your cursor': 'se uită la cursor', 'hunting your cursor': 'vânează cursorul', 'after the feather': 'după pană',
+  'hunting the toy mouse': 'vânează șoricelul', 'hunting the red dot': 'vânează punctul roșu', 'grooming': 'se spală',
+  'going for a drink': 'merge să bea apă', 'running to dinner': 'fuge la masă', 'lapping water': 'bea apă', 'munching': 'mănâncă',
+  // speech bubbles
+  'tag!': 'te-am prins!', 'got you!': 'te-am prins!', 'gotcha!': 'gata!', "tag! you're it!": 'pe tine! tu ești!', 'slurp': 'lip-lip',
+  'water!': 'apă!', 'dinner!': 'masa!', 'hey!': 'hei!', 'ENOUGH': 'AJUNGE', 'pet me?': 'mă mângâi?', 'feed me!': 'dă-mi de mâncare!',
+  'mew? (food)': 'miau? (mâncare)', 'mew? (water)': 'miau? (apă)', 'thirsty...': 'mi-e sete...', 'MRRROW! (food!)': 'MRRRIAU! (mâncare!)',
+  'too sleepy...': 'prea somnoroasă...', '*yawn*': '*căscat*', 'zzz later?': 'zzz mai târziu?', 'en garde!': 'în gardă!',
+  'meow': 'miau', 'meow!': 'miau!', 'MEOW': 'MIAU', 'meow...': 'miau...', 'mew': 'mieu', 'mew!': 'mieu!', 'nyoom': 'zbang', 'zoom!': 'fuuu!',
+  // care card
+  'Play': 'Joacă', 'Food': 'Mâncare', 'Tricks': 'Trucuri', 'Me': 'Eu', 'food': 'mâncare', 'water': 'apă', 'happy': 'fericire', 'energy': 'energie',
+  'Throw ball': 'Aruncă mingea', 'Toy mouse': 'Șoricel', 'Laser dot': 'Punct laser', 'Feather wand': 'Undiță cu pană', 'Zoomies!': 'Fuga nebună!',
+  'Play-fight': 'Luptă în joacă', 'Play tag': 'De-a prinselea', 'Put toys away': 'Strânge jucăriile',
+  'Dinner': 'Masa', 'Water': 'Apă', 'Treat for her': 'Recompensă pentru ea', 'Treat (drop at cursor)': 'Recompensă (la cursor)',
+  'Jump': 'Sari', 'High five': 'Bate palma', 'Follow me': 'Urmează-mă', 'Stretch': 'Întinde-te', 'Groom': 'Spală-te', 'Nap (recharge ⚡)': 'Somn (reîncarcă ⚡)',
+  'Groom each other': 'Spălat reciproc', 'Cuddle nap together': 'Somn îmbrățișate', 'Meow!': 'Miau!', 'Purr': 'Toarce', 'Chirp / trill': 'Ciripit / tril', 'Yowl': 'Urlet',
+  'Close': 'Închide',
+};
+const RO_PAT = [
+  [/^getting groomed by (.+)$/, 'e spălată de $1'], [/^grooming (.+)$/, 'o spală pe $1'], [/^play-fighting with (.+)$/, 'se luptă în joacă cu $1'],
+  [/^playing tag with (.+)$/, 'se joacă de-a prinselea cu $1'], [/^snuggling up to (.+)$/, 'se cuibărește lângă $1'], [/^visiting (.+)$/, 'o vizitează pe $1'],
+];
+function tr(t) {
+  if (S.lang !== 'ro' || !t) return t;
+  if (RO[t]) return RO[t];
+  for (const [re, out] of RO_PAT) if (re.test(t)) return t.replace(re, out);
+  return t;
+}
+
+// ---------------- care stats (saved between runs) ----------------
+// food / happy / energy are 0..100. They drift slowly, so the cats ask for attention now and then.
+const STORE_KEY = 'deskpet-care-v1';
+let store = {};
+try { store = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (e) { store = {}; }
+function careFor(id) {
+  if (!store[id]) store[id] = { food: 80, happy: 80, energy: 90, pets: 0, treats: 0, meals: 0, hunts: 0, since: Date.now() };
+  if (store[id].water == null) store[id].water = 85;
+  return store[id];
+}
+let saveT = 0;
+function saveStore(force) {
+  if (!force && performance.now() - saveT < 5000) return;
+  saveT = performance.now();
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* ignore */ }
+}
+const FAV = { carol: 'the laser dot', mina: 'the feather wand' };
+const FAV_RO = { carol: 'punctul laser', mina: 'undița cu pană' };
+const BIO_RO = {
+  carol: 'Tigrată pufoasă, zgardă roșie. Somnoroasă de profesie, campioană la fuga nebună.',
+  mina: 'Blăniță aurie, zgardă roz. Îți urmează cursorul oriunde pentru o recompensă.',
+};
+const BIO = {
+  carol: 'Fluffy tabby, red collar. Professional napper, part-time zoomies champion.',
+  mina: 'Golden floof, pink collar. Will follow your cursor anywhere for a treat.',
+};
+
+// ---------------- Cat ----------------
+class Cat {
+  constructor(id, i) {
+    this.id = id; this.meta = META[id]; this.i = i;
+    this.x = 0; this.y = 0; this.vx = 0; this.vy = 0; this.dir = 1; this.lift = 0;
+    this.cur = { name: 'idle', seq: [0], fps: 1, t: 0, loop: true };
+    this.angle = 0; this.angV = 0; this.held = false; this.perched = false; this.sleeping = false;
+    this.prio = 0; this.dt = 0.016; this.clicks = []; this.hover = 0; this.flip = false;
+    this.next = null; this.lastSleep = performance.now(); this.hoverHeart = 0;
+    this.scale = S.size;
+    this.st = careFor(id); this.act = ''; this.mewT = rnd(20, 60);
+  }
+  get name() { return id2name(this.id); }
+  bump(k, v) { this.st[k] = clamp(this.st[k] + v, 0, 100); saveStore(); }
+  status() {
+    const st = this.st;
+    if (this.held) return 'wheee, put me down!';
+    if (this.sleeping) return 'sleeping... zzz';
+    if (this.act) return this.act;
+    if (st.food < 25) return 'is hungry';
+    if (st.water < 25) return 'is thirsty';
+    if (st.energy < 20) return 'is sleepy';
+    if (st.happy < 30) return 'wants attention';
+    if (this.perched) return 'enjoying the view';
+    if (st.happy > 80) return 'purring';
+    if (!this.idleLine || performance.now() - this.idleT > 20000) { this.idleT = performance.now(); this.idleLine = pick(['chilling', 'thinking about fish', 'watching you work', 'wagging her tail']); }
+    return this.idleLine;
+  }
+  tickCare(dt) {
+    const st = this.st; const busy = this.cur.name === 'run' || this.cur.name === 'jump';
+    st.food = clamp(st.food - dt * 100 / 5400, 0, 100);                   // empty in ~1.5 h
+    st.water = clamp(st.water - dt * 100 / (busy ? 1800 : 4200), 0, 100);  // ~1 h, faster when running
+    st.happy = clamp(st.happy - dt * 100 / 7200, 0, 100);                 // ~2 h
+    if (this.sleeping) st.energy = clamp(st.energy + dt * 100 / 240, 0, 100); // a 4 min nap = full
+    else st.energy = clamp(st.energy - dt * (busy ? 100 / 900 : 100 / 5400), 0, 100);
+    // hungry or lonely cats say so now and then
+    this.mewT -= dt;
+    if (this.mewT < 0 && !this.sleeping && !this.held) {
+      this.mewT = rnd(45, 110);
+      if (st.food < 10) say(this, pick(['MRRROW! (food!)', 'maowww...']));
+      else if (st.food < 25) say(this, pick(['mew? (food)', 'feed me!', 'meow...']));
+      else if (st.water < 25) say(this, pick(['mew? (water)', 'thirsty...']));
+      else if (st.happy < 30) say(this, pick(['mrrp?', 'pet me?', 'meow!']));
+      else if (Math.random() < 0.3) say(this, pick(['meow', 'mew', 'mrrp?', 'meow!']));
+    }
+    saveStore();
+  }
+  get s() { return S.size; }
+  get k() { return this.meta.k || 1; } // artwork px -> screen px at size 1
+  get w() { return this.meta.cw * this.s * this.k; }
+  get h() { return this.meta.ch * this.s * this.k; }
+  setAnim(name, seq, fps, loop = true) {
+    // behaviours are written for 5-frame animations; the artwork has 4, so translate the frame numbers
+    const rm = this.meta.remap && this.meta.remap[name];
+    if (rm) seq = loop && seq.length === 5 && seq.join() === '0,1,2,3,4' ? [0, 1, 2, 3] : seq.map(i => rm[i] ?? i);
+    const c = this.cur;
+    if (c.name === name && c.loop === loop && c.fps === fps && c.seq.join() === seq.join()) return;
+    this.cur = { name, seq, fps, t: 0, loop };
+  }
+  animDone() { const c = this.cur; return !c.loop && c.t >= c.seq.length / c.fps; }
+  frameIndex() {
+    const c = this.cur; let i = Math.floor(c.t * c.fps);
+    i = c.loop ? i % c.seq.length : Math.min(i, c.seq.length - 1);
+    return c.seq[i];
+  }
+  facingOf(an, f) { return this.meta.facing[an][f] || 'F'; }
+  isFlipped() {
+    const f = this.frameIndex(); const nat = this.facingOf(this.cur.name, f);
+    if (nat === 'R') return this.dir < 0;
+    if (nat === 'L') return this.dir > 0;
+    return this.flip;
+  }
+  setDir(d) { this.dir = d; this.flip = d < 0; }
+  // ---- script runner ----
+  run(gen, prio = 1) { this.endScript(); this.script = gen; this.prio = prio; this.grounded = false; this.act = ''; }
+  endScript() { // close the old script so its cleanup (finally) runs, e.g. to free a borrowed buddy
+    const old = this.script; this.script = null;
+    if (old) try { old.return(); } catch (e) { /* it was the running one */ }
+    for (const c of world.cats) if (c.puppetOf === this) { c.puppetOf = null; }
+    this.puppetOf = null; // a borrowed cat doing something else is no longer borrowed
+  }
+  interrupt(genFn, prio = 1) {
+    if (this.held && prio < 3) return false;
+    if (prio < this.prio) return false;
+    this.run(genFn.call(this), prio); return true;
+  }
+  update(dt) {
+    this.dt = dt; this.cur.t += dt;
+    if (this.held) { /* being carried: no autonomy */ } else {
+    if (this.script) { let r; try { r = this.script.next(); } catch (e) { console.error(e); r = { done: true }; } if (r.done) { this.script = null; this.prio = 0; this.act = ''; } }
+    if (!this.script) this.run(this.think(), 0);
+    }
+    // held swing (pendulum) / settle angle
+    const target = this.held ? clamp(-this.vx * 0.0012, -0.5, 0.5) : 0;
+    this.angV += (target - this.angle) * 90 * dt; this.angV *= Math.pow(0.02, dt); this.angle += this.angV * dt;
+    if (this.hover > 0) this.hoverHeart -= dt;
+    this.tickCare(dt);
+  }
+  // ---- helpers (generators) ----
+  *wait(sec) { let t = 0; while (t < sec) { yield; t += this.dt; } }
+  *playOnce(name, seq, fps) { this.setAnim(name, seq, fps, false); this.cur.t = 0; while (!this.animDone()) yield; }
+  *moveTo(tx, speed, anim, fps, seq) {
+    this.setDir(sgn(tx - this.x));
+    this.setAnim(anim, seq || [0, 1, 2, 3, 4], fps, true);
+    while (Math.abs(tx - this.x) > 3) {
+      const step = speed * this.s * this.dt; const d = tx - this.x;
+      this.x += Math.abs(d) < step ? d : sgn(d) * step; this.setDir(sgn(d));
+      this.x = clamp(this.x, minX(), maxX());
+      if (this.x <= minX() || this.x >= maxX()) break;
+      yield;
+    }
+  }
+  *walkTo(tx) { yield* this.turnToSit(sgn(tx - this.x)); yield* this.moveTo(tx, rnd(48, 62), 'walk', 8); this.vx = 0; }
+  *runTo(tx, speed = 250) {
+    this.setDir(sgn(tx - this.x));
+    if (this.cur.name !== 'run') { this.setAnim('jump', [0], 1, true); yield* this.wait(0.12); }
+    yield* this.moveTo(tx, speed, 'run', 13);
+  }
+  *stopRun() { this.setAnim('walk', [0, 1, 2, 3, 4], 8, true); const d = this.dir; const t0 = this.x + d * 34 * this.s; let tt = 0; while (tt < 0.35) { this.x = clamp(this.x + d * 60 * this.s * this.dt * (1 - tt / 0.35), minX(), maxX()); tt += this.dt; yield; } }
+  *turnToSit(newDir) {
+    if (newDir) this.setDir(newDir);
+    // a short "gather up" pose before walking off, makes starts feel less robotic
+    const sit = this.meta.facing.sit; const f = sit.indexOf('R') >= 0 || sit.indexOf('L') >= 0 ? sit.search(/[RL]/) : 0;
+    this.setAnim('sit', [f], 1, true); yield* this.wait(0.16);
+  }
+  *sitIdle(sec) {
+    this.setAnim('idle', [0], 1, true);
+    let t = 0;
+    while (t < sec) {
+      // slow random blink pattern from the idle row
+      yield* this.wait(rnd(1.2, 3.2)); t += 2;
+      if (Math.random() < 0.7) yield* this.playOnce('idle', [1, 2, 3, 4, 0], 6);
+      this.setAnim('idle', [0], 1, true);
+    }
+  }
+  *look() { this.setAnim('sit', [2, 3, 4, 3, 2], 2.2, false); yield* this.wait(2.3); }
+  *groom() { this.act = this.act || 'grooming'; yield* this.playOnce('play', [0, 1, 2, 3, 4, 3, 2, 4, 3, 2, 1, 0], 4.5); }
+  *stretch() {
+    this.setAnim('stretch', [0, 1, 2, 3, 4], 2.6, false); yield* this.wait(5 / 2.6);
+    this.setAnim('stretch', [4], 1, true); yield* this.wait(0.5);
+  }
+  // ballistic hop/jump to (tx, ty feet) with apex height ap (px above higher endpoint)
+  *jumpTo(tx, ty, ap, opts = {}) {
+    const s = this.s; ap = ap * s;
+    const dx = tx - this.x; if (Math.abs(dx) > 2) this.setDir(sgn(dx));
+    this.setAnim('jump', [0], 1, true); yield* this.wait(opts.crouch ?? 0.2);
+    const x0 = this.x, y0 = this.y; const top = Math.min(y0, ty) - ap;
+    const g = 2400 * s; const tUp = Math.sqrt(2 * (y0 - top) / g), tDown = Math.sqrt(2 * Math.max(1, ty - top) / g); const T = tUp + tDown;
+    let t = 0;
+    while (t < T) {
+      t += this.dt; const u = Math.min(1, t / T);
+      this.x = x0 + dx * u;
+      this.y = t < tUp ? y0 - (y0 - top) * (1 - Math.pow(1 - t / tUp, 2)) : top + (ty - top) * Math.pow((t - tUp) / tDown, 2);
+      const fr = t < tUp * 0.55 ? 1 : (t < tUp * 1.15 ? 2 : 3);
+      this.setAnim('jump', [fr], 1, true); if (opts.onAir) opts.onAir(u);
+      yield;
+    }
+    this.x = tx; this.y = ty;
+    if (!opts.noLand) { this.setAnim('jump', [4], 1, true); yield* this.wait(0.22); }
+  }
+  *fall() { // physics fall to floor or until grabbed
+    const s = this.s; this.setAnim('jump', [2], 1, true);
+    while (true) {
+      this.vy += 2600 * s * this.dt; this.x += this.vx * this.dt; this.y += this.vy * this.dt; this.angle = 0;
+      if (this.x < minX() || this.x > maxX()) { this.x = clamp(this.x, minX(), maxX()); this.vx *= -0.5; }
+      if (this.vy > 0) this.setAnim('jump', [3], 1, true);
+      if (this.y >= floorY()) { this.y = floorY(); break; }
+      yield;
+    }
+    this.vx = 0; this.vy = 0; this.setAnim('jump', [4], 1, true); yield* this.wait(0.3);
+    spawnDust(this.x, this.y, this.s);
+  }
+  *comeDown() {
+    if (this.y < floorY() - 4) {
+      const tx = clamp(this.x + rnd(-120, 120) * this.s, minX(), maxX());
+      yield* this.jumpTo(tx, floorY(), 40, { crouch: 0.3 });
+    }
+    this.perched = false; this.y = floorY();
+  }
+  *perch(sec) {
+    this.perched = true; const end = sec;
+    let t = 0;
+    while (t < end) {
+      this.setAnim('idle', [0], 1, true); yield* this.wait(rnd(2, 5)); t += 4;
+      const r = Math.random();
+      if (r < 0.3) yield* this.groom(); else if (r < 0.5) yield* this.look(); else if (r < 0.62) yield* this.stretch();
+      else if (r < 0.75 && t > 12) { yield* this.sleepOn(rnd(15, 30)); }
+    }
+    yield* this.comeDown();
+  }
+  *sleepOn(sec) {
+    this.sleeping = true;
+    this.setAnim('idle', [1], 1, true); yield* this.wait(1.4); // eyes droop
+    this.setAnim('sleep', [0, 1, 2, 3, 4, 3, 2, 1], 2, true);
+    let t = 0, z = 0;
+    while (t < sec) { yield; t += this.dt; z -= this.dt; if (z < 0) { addParticle('z', this.x + this.dir * 38 * this.s, this.y - this.h * 0.55); z = 1.6; } }
+    this.sleeping = false; this.lastSleep = performance.now();
+    yield* this.wakeUp();
+  }
+  *wakeUp() {
+    this.sleeping = false; this.setAnim('idle', [0], 1, true); yield* this.wait(0.25);
+    yield* this.stretch();
+  }
+  *pet() { // happy reaction
+    this.act = 'loves you'; this.bump('happy', 8); this.st.pets++; sound(this, Math.random() < 0.6 ? 'purr' : 'mrrp');
+    for (let i = 0; i < 3; i++) addParticle('heart', this.x + rnd(-20, 20) * this.s, this.y - this.h * 0.8);
+    yield* this.jumpTo(this.x, this.y, 26, { crouch: 0.12 });
+    yield* this.playOnce('play', [0, 1, 2, 3, 2, 3, 4, 3], 5);
+  }
+  *annoyed() {
+    this.act = 'is a bit annoyed'; this.bump('happy', -6); say(this, pick(['hss!', 'mrrow!', 'ENOUGH']));
+    const away = this.x < (minX() + maxX()) / 2 ? 1 : -1;
+    const tx = clamp(this.x + away * rnd(300, 500) * this.s, minX(), maxX());
+    yield* this.runTo(tx, 320); yield* this.stopRun();
+    this.setDir(-away); yield* this.look(); yield* this.groom();
+  }
+  *chase(maxSec = 12, label) {
+    if (yield* this.tooTired()) return;
+    this.act = label || 'hunting your cursor'; if (Math.random() < 0.5) sound(this, 'chatter'); let t = 0, swats = 0, lastCursorMove = 0;
+    while (t < maxSec) {
+      yield; t += this.dt;
+      if (!cursor.inside) break;
+      if (cursor.still > 3.5 && t > 4) break; // cursor idle -> cat gets bored
+      const dx = cursor.x - this.x;
+      const cursorHigh = floorY() - cursor.y;
+      if (Math.abs(dx) > 120 * this.s) {
+        const sp = Math.abs(dx) > 400 * this.s ? 340 : 240;
+        this.setDir(sgn(dx));
+        if (this.cur.name !== 'run') { this.setAnim('jump', [0], 1, true); yield* this.wait(0.1); }
+        this.setAnim('run', [0, 1, 2, 3, 4], 13, true);
+        this.x = clamp(this.x + sgn(dx) * sp * this.s * this.dt, minX(), maxX());
+      } else {
+        // close: stalk, then pounce at the pointer
+        this.setDir(sgn(dx) || this.dir);
+        yield* this.stopRun();
+        this.setAnim('jump', [0], 1, true); yield* this.wait(0.25);
+        const reach = clamp(cursorHigh, 0, 230 * this.s);
+        const tx = clamp(cursor.x - this.dir * 30 * this.s, minX(), maxX());
+        yield* this.jumpTo(tx, floorY(), reach / this.s + 20, { crouch: 0.1, noLand: true });
+        yield* this.playOnce('play', [1, 2, 3, 2, 1], 8);
+        swats++; this.bump('happy', 3);
+        if (swats >= 3 && Math.random() < 0.6) break;
+      }
+    }
+    yield* this.stopRun();
+    yield* this.groom();
+  }
+  *chaseBall(ball) {
+    if (yield* this.tooTired()) return;
+    this.act = 'playing with the ball'; let t = 0;
+    while (world.ball === ball && t < 20) {
+      yield; t += this.dt;
+      const dx = ball.x - this.x; const close = Math.abs(dx) < 70 * this.s;
+      if (!close) {
+        this.setDir(sgn(dx));
+        if (this.cur.name !== 'run') { this.setAnim('jump', [0], 1, true); yield* this.wait(0.08); }
+        this.setAnim('run', [0, 1, 2, 3, 4], 13, true);
+        this.x = clamp(this.x + sgn(dx) * 300 * this.s * this.dt, minX(), maxX());
+      } else {
+        this.setDir(sgn(dx) || this.dir);
+        yield* this.stopRun();
+        yield* this.jumpTo(this.x + this.dir * 10 * this.s, floorY(), 34, {
+          crouch: 0.08, noLand: true, onAir: u => { if (u > 0.45 && !this.batted && world.ball === ball) { this.batted = true; ball.vx = this.dir * rnd(250, 520) * this.s; ball.vy = -rnd(350, 650) * this.s; ball.hits++; this.bump('happy', 3); this.st.hunts++; addParticle('heart', ball.x, ball.y - 14 * this.s); } },
+        });
+        this.batted = false; this.setAnim('jump', [4], 1, true); yield* this.wait(0.15);
+        if (ball.hits > 14) world.ball = null;
+      }
+    }
+    yield* this.stopRun();
+  }
+  *visitBuddy(other) {
+    this.act = 'visiting ' + other.name;
+    const dx = other.x - this.x; const stop = other.x - sgn(dx) * 85 * this.s;
+    yield* this.runTo(stop, 280); yield* this.stopRun();
+    this.setDir(sgn(other.x - this.x));
+    yield* this.jumpTo(this.x + this.dir * 20 * this.s, floorY(), 26, { crouch: 0.12 });
+    other.interrupt(other.reactToBuddy.bind(other, this), 1);
+    yield* this.playOnce('play', [1, 2, 3, 2, 1], 7);
+    yield* this.groom();
+  }
+  *reactToBuddy(from) {
+    if (this.sleeping) { this.sleeping = false; }
+    this.setDir(sgn(from.x - this.x)); yield* this.look();
+    if (Math.random() < 0.55) { // tag - you're it
+      const tx = clamp(this.x - sgn(from.x - this.x) * rnd(300, 500) * this.s, minX(), maxX());
+      yield* this.runTo(tx, 290); yield* this.stopRun();
+      this.setDir(sgn(from.x - this.x)); yield* this.look();
+    } else { yield* this.groom(); }
+  }
+
+  // ---- new behaviours: roaming, zoomies, cursor watching, toys, food ----
+  *tooTired() { // with an empty battery she just wants to sleep it off
+    if (this.st.energy >= 12) return false;
+    say(this, pick(['too sleepy...', '*yawn*', 'zzz later?'])); yield* this.wait(1.2);
+    yield* this.sleepOn(30 + (100 - this.st.energy) * 2.4); return true;
+  }
+  *roam() { // a long run across the screen, with the odd hop on the way
+    this.act = 'running around';
+    const far = this.x < (minX() + maxX()) / 2 ? rnd(maxX() - 300 * this.s, maxX()) : rnd(minX(), minX() + 300 * this.s);
+    yield* this.runTo(clamp(far, minX(), maxX()), rnd(260, 340));
+    if (Math.random() < 0.4) yield* this.jumpTo(clamp(this.x + this.dir * 70 * this.s, minX(), maxX()), floorY(), rnd(35, 60), { crouch: 0.05 });
+    yield* this.stopRun();
+  }
+  *zoomies(sec = rnd(6, 11), leader = null) {
+    if (yield* this.tooTired()) return;
+    this.act = 'has the zoomies!';
+    let t0 = performance.now();
+    if (!leader && Math.random() < 0.5) say(this, pick(['!!!', 'nyoom', 'zoom!']));
+    while ((performance.now() - t0) / 1000 < sec) {
+      let tx;
+      if (leader && world.cats.includes(leader)) tx = clamp(leader.x - leader.dir * rnd(70, 140) * this.s, minX(), maxX()); // chase the leader
+      else tx = this.x < (minX() + maxX()) / 2 ? rnd(maxX() - 200 * this.s, maxX()) : rnd(minX(), minX() + 200 * this.s);
+      this.setDir(sgn(tx - this.x));
+      if (this.cur.name !== 'run') { this.setAnim('jump', [0], 1, true); yield* this.wait(0.08); }
+      this.setAnim('run', [0, 1, 2, 3, 4], 15, true);
+      let hopAt = Math.random() < 0.5 ? rnd(0.3, 0.8) : 9, tt = 0;
+      while (Math.abs(tx - this.x) > 6 && (performance.now() - t0) / 1000 < sec) {
+        const step = 380 * this.s * this.dt; this.setDir(sgn(tx - this.x)); this.x = clamp(this.x + sgn(tx - this.x) * step, minX(), maxX());
+        if (this.x <= minX() || this.x >= maxX()) break;
+        tt += this.dt;
+        if (tt > hopAt) { hopAt = 9; yield* this.jumpTo(clamp(this.x + this.dir * 90 * this.s, minX(), maxX()), floorY(), rnd(40, 80), { crouch: 0.03, noLand: true }); this.setAnim('run', [0, 1, 2, 3, 4], 15, true); }
+        if (leader) tx = clamp(leader.x - leader.dir * 100 * this.s, minX(), maxX());
+        yield;
+      }
+      if (Math.random() < 0.3) spawnDust(this.x, this.y, this.s);
+    }
+    yield* this.stopRun();
+    this.bump('happy', 5);
+    yield* this.sitIdle(rnd(1, 2));
+  }
+  // Pickle-style: come and sit under the cursor and look up at it, following it when it moves
+  *watchCursor(sec = rnd(10, 22), follow = false) {
+    this.act = follow ? 'following you' : 'watching your cursor';
+    let t = 0, spark = 0;
+    while (t < sec && cursor.inside) {
+      const gap = (this.i % 2 ? -1 : 1) * 55 * this.s;
+      const tx = clamp(cursor.x + gap, minX(), maxX());
+      if (Math.abs(tx - this.x) > 130 * this.s) {
+        if (Math.abs(tx - this.x) > 450 * this.s) yield* this.runTo(tx, 300); else yield* this.moveTo(tx, 80, 'walk', 9);
+        yield* this.stopRun();
+        t += 0.5;
+      }
+      this.setDir(sgn(cursor.x - this.x) || this.dir);
+      const high = floorY() - cursor.y > 60 * this.s;
+      if (high) this.setAnim('sit', [2, 3, 4, 3], 1.6, true); else this.setAnim('idle', [0, 1, 0, 2], 1.2, true);
+      spark -= this.dt; if (spark < 0 && high) { addParticle('spark', cursor.x + rnd(-16, 16), cursor.y + rnd(8, 30)); spark = rnd(0.5, 1.1); }
+      // the cursor coming within reach gets a swat
+      if (high && floorY() - cursor.y < 170 * this.s && Math.abs(cursor.x - this.x) < 90 * this.s && cursor.speed > 200 && Math.random() < 0.05) {
+        yield* this.jumpTo(clamp(cursor.x, minX(), maxX()), floorY(), clamp(floorY() - cursor.y, 0, 200 * this.s) / this.s + 10, { crouch: 0.12, noLand: true });
+        yield* this.playOnce('play', [1, 2, 3, 2, 1], 8);
+      }
+      if (!follow && cursor.still > 12) break; // you went quiet; she gets bored
+      yield; t += this.dt;
+    }
+    if (follow) say(this, 'mrrp');
+  }
+  *highFive() {
+    this.act = 'high five!'; this.setDir(sgn(cursor.x - this.x) || this.dir);
+    yield* this.playOnce('play', [0, 1, 2, 3], 6); this.setAnim('play', [3], 1, true);
+    addParticle('spark', this.x + this.dir * 30 * this.s, this.y - this.h * 0.8);
+    yield* this.wait(0.6); this.bump('happy', 4); yield* this.playOnce('play', [3, 2, 1, 0], 6);
+  }
+  *eatFrom(bowl) {
+    const water = bowl.kind === 'water', key = water ? 'water' : 'bowl', stat = water ? 'water' : 'food';
+    this.act = water ? 'going for a drink' : 'running to dinner';
+    const side = bowl.users.indexOf(this) === 1 ? 1 : -1;
+    const tx = clamp(bowl.x + side * 62 * this.s, minX(), maxX());
+    yield* this.runTo(tx, 300); yield* this.stopRun();
+    this.setDir(sgn(bowl.x - this.x) || this.dir);
+    this.act = water ? 'lapping water' : 'munching';
+    let t = 0;
+    while (world[key] === bowl && bowl.food > 0 && this.st[stat] < 99 && t < 14) {
+      this.setAnim('stretch', [1, 2, 1, 2, 3, 2], 4, true);
+      const bite = this.dt * 9; bowl.food -= bite; this.bump(stat, bite * 1.4); t += this.dt;
+      if (!water && Math.random() < 0.03) addParticle('crumb', bowl.x + rnd(-10, 10) * this.s, floorY() - 10 * this.s);
+      yield;
+    }
+    bowl.users = bowl.users.filter(c => c !== this); if (!water) this.st.meals++;
+    this.bump('happy', 6); addParticle('heart', this.x, this.y - this.h * 0.8);
+    if (bowl.food <= 0 && world[key] === bowl) bowl.emptyT = 0;
+    yield* this.groom();
+  }
+  *getTreat(tr) {
+    this.act = 'going for the treat';
+    while (world.treats.includes(tr) && !tr.landed) { // wait under it, looking up
+      this.setDir(sgn(tr.x - this.x) || this.dir);
+      if (Math.abs(tr.x - this.x) > 50 * this.s) { this.setAnim('run', [0, 1, 2, 3, 4], 13, true); this.x = clamp(this.x + sgn(tr.x - this.x) * 320 * this.s * this.dt, minX(), maxX()); }
+      else this.setAnim('sit', [2, 3, 4], 2, true);
+      yield;
+    }
+    if (!world.treats.includes(tr)) return;
+    yield* this.runTo(clamp(tr.x - this.dir * 30 * this.s, minX(), maxX()), 320); yield* this.stopRun();
+    if (!world.treats.includes(tr) || tr.by && tr.by !== this) { say(this, pick(['hey!', 'mrr...'])); return; }
+    tr.by = this; this.setDir(sgn(tr.x - this.x) || this.dir); this.act = 'nom nom';
+    yield* this.playOnce('stretch', [1, 2, 1, 2], 5);
+    world.treats = world.treats.filter(x => x !== tr);
+    this.bump('food', 12); this.bump('happy', 8); this.st.treats++;
+    for (let i = 0; i < 2; i++) addParticle('heart', this.x + rnd(-15, 15) * this.s, this.y - this.h * 0.8);
+    yield* this.playOnce('idle', [1, 2, 3, 4, 0], 6);
+  }
+  *chaseLaser(laser) {
+    if (yield* this.tooTired()) return;
+    this.act = laser.kind === 'mouse' ? 'hunting the toy mouse' : 'hunting the red dot';
+    if (Math.random() < 0.7) say(this, 'ek-ek-ek');
+    while (world.laser === laser) {
+      yield;
+      const dx = laser.x - this.x; const close = Math.abs(dx) < 60 * this.s;
+      if (!close) {
+        this.setDir(sgn(dx));
+        if (this.cur.name !== 'run') { this.setAnim('jump', [0], 1, true); yield* this.wait(0.06); }
+        this.setAnim('run', [0, 1, 2, 3, 4], 15, true);
+        this.x = clamp(this.x + sgn(dx) * 360 * this.s * this.dt, minX(), maxX());
+      } else {
+        this.setDir(sgn(dx) || this.dir);
+        this.setAnim('jump', [0], 1, true); yield* this.wait(rnd(0.1, 0.35)); // wiggle...
+        const reach = clamp(floorY() - laser.y, 0, 260 * this.s);
+        yield* this.jumpTo(clamp(laser.x, minX(), maxX()), floorY(), reach / this.s + 15, { crouch: 0.02, noLand: true, onAir: u => { if (u > 0.4) laser.flee = true; } });
+        this.setAnim('jump', [4], 1, true); yield* this.wait(0.12);
+        this.bump('happy', 2); this.st.hunts++;
+      }
+    }
+    yield* this.stopRun(); this.setDir(-this.dir); yield* this.look(); // where did it go?
+  }
+
+  // ---- playing together ----
+  // The cat that starts a game "borrows" her buddy for it: the buddy runs a passive script and the
+  // leader moves both, so they stay in sync. Grabbing either cat ends the game straight away.
+  canPlayWith(o) { return o && o !== this && world.cats.includes(o) && !o.held && o.prio <= 1 && o.y >= floorY() - 4; }
+  borrow(o) {
+    const me = this;
+    o.run((function* () { while (o.puppetOf === me) yield; })(), 2); o.puppetOf = me;
+    if (o.sleeping) { o.sleeping = false; o.lastSleep = performance.now(); }
+  }
+  freeBuddy(o) { if (o && o.puppetOf === this) { o.puppetOf = null; if (o.script) { o.script = null; o.prio = 0; } } }
+  stillMine(o) { return o.puppetOf === this && !o.held && world.cats.includes(o); }
+  stepToward(c, tx, speed, anim = 'run', fps = 14) {
+    const d = tx - c.x; if (Math.abs(d) < 3) return true;
+    c.setDir(sgn(d)); c.setAnim(anim, [0, 1, 2, 3, 4], fps, true);
+    c.x = clamp(c.x + sgn(d) * Math.min(Math.abs(d), speed * c.s * this.dt), minX(), maxX());
+    return Math.abs(tx - c.x) < 3 || c.x <= minX() || c.x >= maxX();
+  }
+  *approach(o, gap) {
+    const side = sgn(this.x - o.x) || 1; const tx = clamp(o.x + side * gap * this.s, minX(), maxX());
+    if (Math.abs(tx - this.x) > 200 * this.s) { yield* this.runTo(tx, 300); yield* this.stopRun(); } else yield* this.moveTo(tx, 70, 'walk', 9);
+    this.setDir(sgn(o.x - this.x) || this.dir);
+  }
+  *playFight(o) {
+    if (!this.canPlayWith(o)) return; this.act = 'play-fighting with ' + o.name;
+    yield* this.approach(o, 95); if (!this.canPlayWith(o)) return;
+    this.borrow(o); o.act = 'play-fighting with ' + this.name; o.setDir(sgn(this.x - o.x) || -this.dir);
+    say(this, pick(['rawr!', 'grrr', 'en garde!'])); if (Math.random() < 0.5) setTimeout(() => sound(o, 'growl'), 900);
+    try {
+      for (let round = 0, n = 3 + Math.floor(rnd(0, 3)); round < n && this.stillMine(o); round++) {
+        const [a, b] = round % 2 ? [o, this] : [this, o]; // take turns pouncing
+        a.setDir(sgn(b.x - a.x) || a.dir); b.setDir(-a.dir);
+        a.setAnim('jump', [0], 1, true); b.setAnim('play', [1, 2, 3, 2], 9, true);
+        let t = 0; while (t < 0.35) { yield; t += this.dt; if (!this.stillMine(o)) return; }
+        // pounce: arc onto the other cat and bounce back
+        const x0 = a.x, mid = b.x - a.dir * 55 * a.s; let u = 0;
+        while (u < 1) { u += this.dt / 0.45; const k = Math.min(1, u); a.x = x0 + (mid - x0) * Math.sin(k * Math.PI / 2); a.y = floorY() - Math.sin(k * Math.PI) * 55 * a.s; a.setAnim('jump', [k < 0.5 ? 1 : 2], 1, true); yield; if (!this.stillMine(o)) { a.y = floorY(); return; } }
+        a.y = floorY(); spawnDust((a.x + b.x) / 2, floorY(), a.s);
+        // tussle: both swat for a moment
+        a.setAnim('play', [1, 2, 3, 4, 3, 2], 10, true); b.setAnim('play', [2, 3, 1, 4, 2, 3], 10, true);
+        t = 0; while (t < 0.9) { yield; t += this.dt; if (!this.stillMine(o)) return; if (Math.random() < 0.08) addParticle('spark', (a.x + b.x) / 2 + rnd(-20, 20), floorY() - rnd(30, 70) * a.s); }
+        // hop apart
+        const back = clamp(a.x - a.dir * 70 * a.s, minX(), maxX()); u = 0; const xs = a.x;
+        while (u < 1) { u += this.dt / 0.3; const k = Math.min(1, u); a.x = xs + (back - xs) * k; a.y = floorY() - Math.sin(k * Math.PI) * 25 * a.s; a.setAnim('jump', [3], 1, true); yield; }
+        a.y = floorY(); a.setDir(sgn(b.x - a.x) || a.dir); a.setAnim('jump', [4], 1, true);
+        this.bump('energy', -2); o.bump('energy', -2);
+      }
+      if (this.stillMine(o)) {
+        for (const c of [this, o]) { c.bump('happy', 10); addParticle('heart', c.x, c.y - c.h * 0.8); }
+        this.setAnim('idle', [0], 1, true); o.setAnim('idle', [0], 1, true); yield* this.wait(0.6);
+      }
+    } finally { if (!this.held) this.y = floorY(); if (!o.held) o.y = floorY(); this.freeBuddy(o); }
+    this.act = ''; yield* this.groom();
+  }
+  *tagGame(o) {
+    if (!this.canPlayWith(o)) return; this.act = 'playing tag with ' + o.name;
+    yield* this.approach(o, 80); if (!this.canPlayWith(o)) return;
+    this.borrow(o); o.act = 'playing tag with ' + this.name;
+    say(this, 'tag! you\'re it!'); addParticle('spark', o.x, o.y - o.h);
+    let it = o, runner = this; // the buddy is "it" first
+    try {
+      for (let round = 0, n = 3 + Math.floor(rnd(0, 3)); round < n && this.stillMine(o); round++) {
+        const away = runner.x < (minX() + maxX()) / 2 ? 1 : -1;
+        let goal = clamp(runner.x + away * rnd(350, 650) * runner.s, minX(), maxX());
+        let t = 0, caught = false;
+        while (t < 7 && this.stillMine(o)) {
+          yield; t += this.dt;
+          if (this.stepToward(runner, goal, 300)) goal = clamp(runner.x - away * rnd(300, 600) * runner.s, minX(), maxX()); // cornered: double back
+          if (t > 0.4) this.stepToward(it, runner.x, 330); else { it.setDir(sgn(runner.x - it.x)); it.setAnim('jump', [0], 1, true); }
+          if (t > 0.6 && Math.abs(it.x - runner.x) < 45 * it.s) { caught = true; break; }
+        }
+        if (!this.stillMine(o)) break;
+        if (caught) {
+          // the catcher pounces, roles swap
+          const xs = it.x; let u = 0; const tx = clamp(runner.x, minX(), maxX()); it.setDir(sgn(tx - xs) || it.dir);
+          while (u < 1) { u += this.dt / 0.35; const k = Math.min(1, u); it.x = xs + (tx - xs) * k; it.y = floorY() - Math.sin(k * Math.PI) * 40 * it.s; it.setAnim('jump', [k < 0.5 ? 1 : 2], 1, true); runner.setAnim('jump', [0], 1, true); yield; }
+          it.y = floorY(); say(it, pick(['tag!', 'got you!', 'gotcha!'])); spawnDust(it.x, floorY(), it.s);
+          [it, runner] = [runner, it];
+          it.setAnim('play', [1, 2, 3], 6, true); runner.setAnim('jump', [4], 1, true);
+          let w = 0; while (w < 0.6) { yield; w += this.dt; }
+        }
+        this.bump('energy', -3); o.bump('energy', -3);
+      }
+      if (this.stillMine(o)) for (const c of [this, o]) { c.bump('happy', 10); addParticle('heart', c.x, c.y - c.h * 0.8); c.setAnim('idle', [0], 1, true); }
+    } finally { if (!this.held) this.y = floorY(); if (!o.held) o.y = floorY(); this.freeBuddy(o); }
+    this.act = ''; yield* this.sitIdle(rnd(1, 2));
+  }
+  *groomBuddy(o) {
+    if (!this.canPlayWith(o)) return; this.act = 'grooming ' + o.name;
+    yield* this.approach(o, 62); if (!this.canPlayWith(o)) return;
+    this.borrow(o); o.act = 'getting groomed by ' + this.name; o.setDir(sgn(this.x - o.x) || -this.dir);
+    try {
+      o.setAnim('idle', [0, 1, 2, 1], 1.5, true);
+      let t = 0, h = 0;
+      while (t < rnd(4, 6) && this.stillMine(o)) {
+        this.setAnim('play', [0, 1, 2, 3, 2, 1], 5, true); yield; t += this.dt; h -= this.dt;
+        if (h < 0) { addParticle('heart', o.x + rnd(-10, 10) * o.s, o.y - o.h * 0.85); h = 1.2; }
+      }
+      if (this.stillMine(o)) { o.bump('happy', 12); this.bump('happy', 6); say(o, 'prrrr'); }
+    } finally { this.freeBuddy(o); }
+    this.act = ''; yield* this.sitIdle(rnd(1, 3));
+  }
+  *cuddleNap(o) {
+    if (!this.canPlayWith(o)) return; this.act = 'snuggling up to ' + o.name;
+    yield* this.approach(o, 70); if (!this.canPlayWith(o)) return;
+    const me = this; const dur = 40 + (100 - Math.min(this.st.energy, o.st.energy)) * 2.2;
+    o.interrupt(function* () { this.setDir(sgn(me.x - this.x) || this.dir); yield* this.sleepOn(dur + rnd(-5, 5)); }, 1);
+    this.setDir(sgn(o.x - this.x) || this.dir); addParticle('heart', (this.x + o.x) / 2, this.y - this.h * 0.7);
+    yield* this.sleepOn(dur);
+  }
+  // ---- autonomy ----
+  *think() {
+    this.y = this.y || floorY();
+    if (this.perched || this.y < floorY() - 4) { yield* this.perch(rnd(40, 100)); return; }
+    this.y = floorY(); this.perched = false;
+    const awake = (performance.now() - this.lastSleep) / 1000;
+    const buddy = world.cats.find(c => c !== this && !c.held);
+    const ball = world.ball;
+    const st = this.st, bowl = world.bowl;
+    const lively = st.energy > 60 ? 1.6 : st.energy < 25 ? 0.3 : 1;
+    const w = {
+      idle: 14, walk: 20, run: 16 * lively, roam: 12 * lively, zoom: 3 * lively, look: 6, groom: 9, stretch: 5, hop: 6 * lively,
+      sleep: (awake > 90 ? 18 : 3) + (st.energy < 25 ? 40 : 0), chase: S.chase === 'often' ? 14 : S.chase === 'sometimes' ? 4 : 0,
+      watch: cursor.inside ? (st.happy < 40 ? 14 : 7) : 0,
+      buddy: buddy ? 6 : 0, ball: ball ? 60 : 0,
+      social: buddy && !buddy.sleeping && buddy.prio === 0 && buddy.y >= floorY() - 4 ? 16 : 0,
+      eat: bowl && bowl.food > 0 && st.food < 85 ? 70 : 0,
+      drink: world.water && world.water.food > 0 && st.water < 85 ? 70 : 0,
+    };
+    if (!cursor.inside) w.chase = 0;
+    let tot = 0; for (const k in w) tot += w[k];
+    let r = Math.random() * tot, choice = 'idle';
+    for (const k in w) { r -= w[k]; if (r <= 0) { choice = k; break; } }
+    const rx = () => rnd(minX(), maxX()); const self = this;
+    switch (choice) {
+      case 'idle': yield* this.sitIdle(rnd(3, 9)); break;
+      case 'walk': yield* this.walkTo(rx()); break;
+      case 'run': {
+        this.act = 'running around'; const tx = rx();
+        // a running cat is contagious: the other one may give chase
+        if (buddy && !buddy.sleeping && buddy.prio === 0 && Math.random() < 0.35) buddy.interrupt(function* () { yield* this.zoomies(rnd(3, 5), self); }, 1);
+        yield* this.runTo(tx, rnd(240, 320)); yield* this.stopRun(); break;
+      }
+      case 'roam': yield* this.roam(); break;
+      case 'zoom':
+        if (buddy && !buddy.sleeping && buddy.prio === 0) buddy.interrupt(function* () { yield* this.wait(0.4); yield* this.zoomies(rnd(5, 9), self); }, 1);
+        yield* this.zoomies(); break;
+      case 'watch': yield* this.watchCursor(); break;
+      case 'eat': if (!bowl.users.includes(this)) bowl.users.push(this); yield* this.eatFrom(bowl); break;
+      case 'drink': { const wb = world.water; if (!wb.users.includes(this)) wb.users.push(this); yield* this.eatFrom(wb); break; }
+      case 'look': yield* this.look(); break;
+      case 'groom': yield* this.groom(); break;
+      case 'stretch': yield* this.stretch(); break;
+      case 'hop': yield* this.jumpTo(clamp(this.x + rnd(-120, 120) * this.s, minX(), maxX()), floorY(), rnd(30, 55)); break;
+      case 'sleep': yield* this.sleepOn(rnd(25, 60) + (100 - st.energy) * 1.6); break;
+      case 'chase': yield* this.chase(rnd(8, 16)); break;
+      case 'buddy': yield* this.visitBuddy(buddy); break;
+      case 'social': {
+        const tired = st.energy < 45 && buddy.st.energy < 60;
+        const g = tired ? pick(['cuddle', 'cuddle', 'groom']) : pick(['fight', 'fight', 'tag', 'tag', 'groom']);
+        if (g === 'fight') yield* this.playFight(buddy); else if (g === 'tag') yield* this.tagGame(buddy);
+        else if (g === 'groom') yield* this.groomBuddy(buddy); else yield* this.cuddleNap(buddy);
+        break;
+      }
+      case 'ball': yield* this.chaseBall(ball); break;
+    }
+  }
+  // ---- picking things up ----
+  grab(px, py) {
+    this.held = true; this.endScript(); this.puppetOf = null; this.perched = false; this.sleeping = false; this.prio = 3;
+    this.gox = this.x - px; this.goy = this.y - py; this.hist = [];
+    this.setAnim('jump', [2], 1, true); this.vx = 0; this.vy = 0;
+    this.grabLift = 0;
+  }
+  dragTo(px, py, now) {
+    const nx = px + this.gox, ny = py + this.goy;
+    this.hist.push({ x: nx, y: ny, t: now }); while (this.hist.length > 2 && now - this.hist[0].t > 120) this.hist.shift();
+    const h = this.hist, a = h[0], b = h[h.length - 1]; const dt = Math.max(0.016, (b.t - a.t) / 1000);
+    this.vx = (b.x - a.x) / dt; this.vy = (b.y - a.y) / dt;
+    this.x = clamp(nx, 10, L.w - 10); this.y = clamp(ny, this.h, floorY() + 6 * this.s);
+  }
+  release() {
+    this.held = false; this.prio = 0;
+    const speed = Math.hypot(this.vx, this.vy); const above = floorY() - this.y;
+    this.x = clamp(this.x, L.wa.x + 10, L.wa.x + L.wa.w - 10);
+    if (above < 26 * this.s) { this.y = floorY(); this.vx = 0; this.vy = 0; this.run(this.landSoft(), 1); }
+    else if (speed > 520) { this.vx = clamp(this.vx, -1400, 1400); this.vy = clamp(this.vy, -1400, 900); this.run(this.fall(), 1); }
+    else { // gently placed: stay there, like sitting on an icon or window edge
+      this.vx = 0; this.vy = 0; this.perched = true; this.setDir(this.dir);
+      this.run(this.placed(), 1);
+    }
+  }
+  *landSoft() { this.setAnim('jump', [4], 1, true); yield* this.wait(0.3); }
+  *placed() { this.setAnim('jump', [4], 1, true); yield* this.wait(0.35); yield* this.perch(rnd(60, 140)); }
+  // hit test in screen coords
+  hit(px, py) {
+    const f = this.frameIndex(); const fr = SPR[this.id][this.cur.name][f]; if (!fr) return false;
+    const cw = this.meta.cw, ch = this.meta.ch;
+    const sk = this.s * this.k;
+    let lx = (px - (this.x - this.w / 2)) / sk, ly = (py - (this.y - this.h + 2 * this.s)) / sk;
+    if (this.held) return true;
+    if (this.isFlipped()) lx = cw - lx;
+    for (let dy = -4; dy <= 4; dy += 4) for (let dx = -4; dx <= 4; dx += 4) {
+      const X = Math.round(lx + dx), Y = Math.round(ly + dy);
+      if (X < 0 || Y < 0 || X >= cw || Y >= ch) continue;
+      const bit = Y * cw + X; if (fr.mask[bit >> 3] & (0x80 >> (bit & 7))) return true;
+    }
+    return false;
+  }
+  draw() {
+    const f = this.frameIndex(); const fr = SPR[this.id][this.cur.name][f]; if (!fr || !fr.img.complete) return null;
+    const s = this.s, dpr = L.dpr; const w = this.w, h = this.h;
+    const gx = this.x, gy = this.y;
+    // soft shadow on the ground line
+    const air = Math.max(0, floorY() - gy);
+    if (air < 400) {
+      ctx.fillStyle = `rgba(0,0,0,${0.16 * (1 - air / 400)})`;
+      ctx.beginPath(); ctx.ellipse(gx, floorY() + 1, (w * 0.3) * (1 - air / 900), 5 * s * (1 - air / 900), 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.save();
+    const px = Math.round(gx * dpr) / dpr, py = Math.round((gy + 2 * s) * dpr) / dpr;
+    if (this.held || Math.abs(this.angle) > 0.002) { // pivot at scruff while carried
+      ctx.translate(px, py - h * 0.85); ctx.rotate(this.angle); ctx.translate(0, h * 0.85);
+    } else ctx.translate(px, py);
+    if (this.isFlipped()) ctx.scale(-1, 1);
+    if (this.cur.name === 'sleep') { const b = Math.sin(performance.now() / 1000 * 2.2); ctx.scale(1 + 0.006 * b, 1 + 0.022 * b); } // slow breathing: the body stays put, only the chest rises and falls
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; // painted artwork: smooth scaling, no blocky pixels
+    ctx.drawImage(fr.img, -w / 2, -h, w, h);
+    ctx.restore();
+    const R = Math.max(w, h) * 0.75 + 24;
+    if (S.battery !== false && !this.held) { // energy battery in the cat's top corner
+      const k = Math.max(0.8, Math.min(1.4, s));
+      const sleepy = this.cur.name === 'sleep';
+      drawBattery(gx + (sleepy ? w * 0.22 : w * 0.24), gy - h * (sleepy ? 0.62 : 0.92) - 6 * k, this.st.energy, this.sleeping, k);
+    }
+    return { x: gx - R, y: gy - R * 1.1 - 20, w: R * 2, h: R * 1.4 + 20 };
+  }
+}
+
+// ---------------- particles & ball ----------------
+function addParticle(type, x, y) {
+  const p = { type, x, y, vx: rnd(-14, 14), vy: -rnd(38, 60), life: 0, max: type === 'z' ? 2.6 : 1.5 };
+  if (type === 'spark') { p.vx = rnd(-8, 8); p.vy = -rnd(6, 18); p.max = 0.9; }
+  if (type === 'crumb') { p.vx = rnd(-30, 30); p.vy = -rnd(30, 60); p.max = 0.5; }
+  world.particles.push(p);
+}
+function say(cat, text) { sound(cat, soundForText(text)); world.particles.push({ type: 'say', text: tr(text), cat, x: cat.x, y: cat.y - cat.h - 6 * cat.s, vx: 0, vy: -6, life: 0, max: 2.4 }); }
+function spawnDust(x, y, s) { for (let i = 0; i < 4; i++) world.particles.push({ type: 'dust', x: x + rnd(-20, 20) * s, y: y - 2, vx: rnd(-40, 40), vy: -rnd(8, 24), life: 0, max: 0.45 }); }
+function updateParticles(dt) {
+  for (const p of world.particles) { p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.type === 'crumb') p.vy += 300 * dt; if (p.type === 'heart' || p.type === 'z') p.vx += Math.sin(p.life * 6) * 20 * dt; }
+  world.particles = world.particles.filter(p => p.life < p.max);
+}
+function drawParticles(dirty) {
+  const s = S.size; const px = Math.max(2, Math.round(2.4 * s));
+  for (const p of world.particles) {
+    const a = clamp(1 - Math.pow(p.life / p.max, 2), 0, 1);
+    if (p.type === 'heart') drawBits(HEART, '#ff5d7a', Math.round(p.x), Math.round(p.y), px, a);
+    else if (p.type === 'z') {
+      ctx.globalAlpha = a; ctx.font = `bold ${Math.round((14 + p.life * 4) * s)}px monospace`; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(30,40,80,.8)'; ctx.fillStyle = '#d9e6ff';
+      ctx.strokeText('z', p.x, p.y); ctx.fillText('z', p.x, p.y); ctx.globalAlpha = 1;
+    } else if (p.type === 'spark') {
+      ctx.globalAlpha = a; ctx.fillStyle = '#fff6c8'; const q = Math.max(2, Math.round(2 * s)); const X = Math.round(p.x), Y = Math.round(p.y);
+      ctx.fillRect(X - q / 2, Y - q * 2.5, q, q * 5); ctx.fillRect(X - q * 2.5, Y - q / 2, q * 5, q); ctx.globalAlpha = 1;
+    } else if (p.type === 'say') {
+      if (p.cat) p.x = p.cat.x;
+      ctx.globalAlpha = a; ctx.font = `bold ${Math.round(13 * Math.max(0.85, s))}px ui-monospace, Menlo, Consolas, monospace`;
+      const tw = ctx.measureText(p.text).width, pad = 7, bh = 22 * Math.max(0.85, s), bx = Math.round(p.x - tw / 2 - pad), by = Math.round(p.y - bh);
+      ctx.fillStyle = '#fffaf0'; ctx.strokeStyle = '#4a3a2a'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(bx, by, tw + pad * 2, bh, 6); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x - 5, by + bh - 1); ctx.lineTo(p.x, by + bh + 7); ctx.lineTo(p.x + 5, by + bh - 1); ctx.fill();
+      ctx.fillStyle = '#4a3a2a'; ctx.textBaseline = 'middle'; ctx.fillText(p.text, bx + pad, by + bh / 2 + 1); ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = 1;
+      dirty.push({ x: bx - 6, y: by - 12, w: tw + pad * 2 + 12, h: bh + 30 }); continue;
+    } else if (p.type === 'crumb') { ctx.globalAlpha = a; ctx.fillStyle = '#b07a3a'; ctx.fillRect(Math.round(p.x), Math.round(p.y), 3, 3); ctx.globalAlpha = 1;
+    } else { ctx.globalAlpha = a * 0.5; ctx.fillStyle = '#e8e2d6'; ctx.fillRect(Math.round(p.x), Math.round(p.y), 4, 4); ctx.globalAlpha = 1; }
+    dirty.push({ x: p.x - 30, y: p.y - 40, w: 80, h: 80 });
+  }
+}
+function spawnBall() {
+  const x = cursor.inside ? cursor.x : L.wa.x + L.wa.w / 2;
+  const y = cursor.inside ? Math.min(cursor.y, floorY() - 120) : floorY() - 300;
+  world.ball = { x, y, vx: rnd(-200, 200), vy: -rnd(100, 300), hits: 0, born: performance.now(), age: 0 };
+}
+function updateBall(dt) {
+  const b = world.ball; if (!b) return; const s = S.size; b.age += dt;
+  b.vy += 2000 * s * dt; b.x += b.vx * dt; b.y += b.vy * dt;
+  const r = 9 * s;
+  if (b.y > floorY() - r) { b.y = floorY() - r; if (Math.abs(b.vy) > 140) b.vy *= -0.62; else b.vy = 0; b.vx *= 0.88; }
+  if (b.x < L.wa.x + r) { b.x = L.wa.x + r; b.vx *= -0.7; }
+  if (b.x > L.wa.x + L.wa.w - r) { b.x = L.wa.x + L.wa.w - r; b.vx *= -0.7; }
+  if (b.y >= floorY() - r - 0.5) b.vx *= Math.pow(0.55, dt);
+  if (b.age > 45) world.ball = null;
+}
+function drawBall(dirty) {
+  const b = world.ball; if (!b) return; const s = S.size; const px = Math.max(2, Math.round(2.2 * s));
+  ctx.fillStyle = 'rgba(0,0,0,.15)'; ctx.beginPath(); ctx.ellipse(b.x, floorY() + 1, 9 * s, 3 * s, 0, 0, 7); ctx.fill();
+  drawBits(BALL, BALLPAL, Math.round(b.x - 4 * px), Math.round(b.y - 4 * px), px, clamp((45 - b.age) / 2, 0, 1));
+  dirty.push({ x: b.x - 40, y: b.y - 40, w: 80, h: floorY() - b.y + 50 > 80 ? 80 : 80 });
+  dirty.push({ x: b.x - 40, y: floorY() - 12, w: 80, h: 24 });
+}
+
+
+// ---------------- energy battery (iPhone style) ----------------
+function battColor(v) { return v <= 20 ? '#ff5b5b' : v <= 50 ? '#ffc94a' : v <= 80 ? '#e9e9ec' : '#36c75a'; }
+function drawBattery(cx, cy, v, charging, k) { // cx,cy = centre of the body
+  v = Math.round(clamp(v, 0, 100));
+  const w = 38 * k, h = 18 * k, r = 5 * k, x = Math.round(cx - w / 2), y = Math.round(cy - h / 2), b = Math.max(1.5, 2 * k);
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.roundRect(x + 1, y + 2, w, h, r); ctx.fill(); // soft drop shadow
+  ctx.fillStyle = '#a3a3a8'; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill();               // outer rim
+  ctx.fillStyle = '#a3a3a8'; ctx.beginPath(); ctx.roundRect(x + w + 1 * k, y + h * 0.3, 3 * k, h * 0.4, 1.5 * k); ctx.fill(); // nub
+  const ix = x + b, iy = y + b, iw = w - 2 * b, ih = h - 2 * b;
+  ctx.fillStyle = '#bdbdc2'; ctx.beginPath(); ctx.roundRect(ix, iy, iw, ih, r - b / 2); ctx.fill();   // empty part
+  ctx.save(); ctx.beginPath(); ctx.roundRect(ix, iy, iw, ih, r - b / 2); ctx.clip();
+  ctx.fillStyle = battColor(v); ctx.fillRect(ix, iy, Math.max(v > 0 ? 2 : 0, iw * v / 100), ih); ctx.restore();
+  ctx.fillStyle = '#1f1f22'; ctx.font = `600 ${Math.round(11 * k)}px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(v + '%', x + w / 2, y + h / 2 + 0.5 * k);
+  if (charging) { // little lightning bolt on the left while she sleeps
+    const bx = x - 7 * k, by = y + h / 2; ctx.fillStyle = '#ffd60a'; ctx.strokeStyle = '#5a4a00'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(bx + 1.5 * k, by - 7 * k); ctx.lineTo(bx - 3 * k, by + 1 * k); ctx.lineTo(bx, by + 1 * k); ctx.lineTo(bx - 1.5 * k, by + 7 * k);
+    ctx.lineTo(bx + 3 * k, by - 1 * k); ctx.lineTo(bx, by - 1 * k); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+  return { x: x - 14 * k, y: y - 4, w: w + 24 * k, h: h + 10 };
+}
+function battHTML(v, charging) {
+  v = Math.round(clamp(v, 0, 100));
+  return `<span class="batt">${charging ? '<span class="bolt">⚡</span>' : ''}<span class="bb"><span class="bf" style="width:${v}%;background:${battColor(v)}"></span><span class="bt">${v}%</span></span><span class="bn"></span></span>`;
+}
+
+
+// ---------------- sounds (synthesised with Web Audio, no sound files) ----------------
+// A meow is a buzzy voice whose pitch rises then falls, shaped by two moving "mouth" formants: mi-a-ow.
+const VOICE = { carol: 1.0, mina: 1.18 }; // Mina is a little higher pitched
+let AC = null, master = null;
+function audioOn() {
+  const vol = S.sound === 'off' ? 0 : S.sound === 'normal' ? 0.7 : 0.35;
+  if (!vol) return false;
+  if (!AC) { try { AC = new AudioContext(); master = AC.createGain(); master.connect(AC.destination); } catch (e) { return false; } }
+  if (AC.state === 'suspended' && !(AC instanceof OfflineAudioContext)) AC.resume().catch(() => {});
+  master.gain.value = vol; if (typeof loadClips === 'function') loadClips(); return true;
+}
+let noiseBuf = null;
+function noise() {
+  if (!noiseBuf) { noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const n = AC.createBufferSource(); n.buffer = noiseBuf; n.loop = true; return n;
+}
+function pan(x) { const p = AC.createStereoPanner ? AC.createStereoPanner() : null; if (p) { p.pan.value = clamp((x / Math.max(1, L.w)) * 2 - 1, -0.8, 0.8); p.connect(master); } return p || master; }
+function vocal(cat, { dur = 0.6, f = [520, 760, 430], f1 = [500, 950, 520], f2 = [1900, 1500, 1050], trill = 0, gain = 0.5, at = 0, vibDepth = 9 }) {
+  const t0 = AC.currentTime + 0.01 + at, k = VOICE[cat.id] || 1, out = pan(cat.x);
+  const src = AC.createOscillator(); src.type = 'sawtooth';
+  const vib = AC.createOscillator(); vib.frequency.value = 6 + Math.random() * 2; const vg = AC.createGain(); vg.gain.value = vibDepth * k; vib.connect(vg); vg.connect(src.frequency);
+  const pts = (param, arr, mul = 1) => { param.setValueAtTime(arr[0] * mul, t0); param.linearRampToValueAtTime(arr[1] * mul, t0 + dur * 0.35); param.linearRampToValueAtTime(arr[2] * mul, t0 + dur); };
+  const jit = 0.92 + Math.random() * 0.16; pts(src.frequency, f, k * jit);
+  const env = AC.createGain(); env.gain.setValueAtTime(0.0001, t0); env.gain.exponentialRampToValueAtTime(gain, t0 + 0.05); env.gain.setValueAtTime(gain, t0 + dur * 0.7); env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  const mix = AC.createGain(); mix.gain.value = 3;
+  for (const [arr, q, g] of [[f1, 6, 1], [f2, 9, 0.55]]) { const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q; pts(bp.frequency, arr, Math.sqrt(k)); const gg = AC.createGain(); gg.gain.value = g; src.connect(bp); bp.connect(gg); gg.connect(mix); }
+  let am = null;
+  if (trill) { am = AC.createOscillator(); am.frequency.value = trill; const ag = AC.createGain(); ag.gain.value = 0.5; const base = AC.createGain(); base.gain.value = 0.5; am.connect(ag); ag.connect(base.gain); mix.connect(base); base.connect(env); }
+  else mix.connect(env);
+  env.connect(out);
+  src.start(t0); vib.start(t0); if (am) am.start(t0); const end = t0 + dur + 0.05; src.stop(end); vib.stop(end); if (am) am.stop(end);
+}
+function purrSound(cat, dur = 2) {
+  const t0 = AC.currentTime + 0.01, out = pan(cat.x);
+  const n = noise(); const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380;
+  const env = AC.createGain(); env.gain.value = 0;
+  const lfo = AC.createOscillator(); lfo.frequency.value = 24 + (VOICE[cat.id] || 1) * 2; const lg = AC.createGain(); lg.gain.value = 0.35; lfo.connect(lg); lg.connect(env.gain);
+  const fade = AC.createGain(); fade.gain.setValueAtTime(0.0001, t0); fade.gain.exponentialRampToValueAtTime(1, t0 + 0.3); fade.gain.setValueAtTime(1, t0 + dur - 0.4); fade.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  const boost = AC.createGain(); boost.gain.value = 4; n.connect(lp); lp.connect(boost); boost.connect(env); env.connect(fade); fade.connect(out);
+  n.start(t0); lfo.start(t0); n.stop(t0 + dur + 0.05); lfo.stop(t0 + dur + 0.05);
+}
+function chatterSound(cat) { // the "ek-ek-ek" cats make at birds (or red dots)
+  const k = VOICE[cat.id] || 1, n = 4 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < n; i++) { vocal(cat, { dur: 0.07, f: [900, 1000, 850], f1: [900, 1200, 900], f2: [2400, 2500, 2300], gain: 0.3, at: i * rnd(0.085, 0.11) }); }
+}
+function growlSound(cat) {
+  const t0 = AC.currentTime + 0.01, out = pan(cat.x), dur = 0.9, k = VOICE[cat.id] || 1;
+  const o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(110 * k, t0); o.frequency.linearRampToValueAtTime(140 * k, t0 + dur);
+  const am = AC.createOscillator(); am.frequency.value = 32; const ag = AC.createGain(); ag.gain.value = 0.4;
+  const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700;
+  const env = AC.createGain(); env.gain.setValueAtTime(0.0001, t0); env.gain.exponentialRampToValueAtTime(0.45, t0 + 0.08); env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  const g = AC.createGain(); g.gain.value = 0.6; am.connect(ag); ag.connect(g.gain);
+  o.connect(lp); lp.connect(g); g.connect(env); env.connect(out); o.start(t0); am.start(t0); o.stop(t0 + dur + 0.05); am.stop(t0 + dur + 0.05);
+}
+function hissSound(cat) {
+  const t0 = AC.currentTime + 0.01, out = pan(cat.x), dur = 0.75;
+  const n = noise(); const hp = AC.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2600;
+  const env = AC.createGain(); env.gain.setValueAtTime(0.0001, t0); env.gain.exponentialRampToValueAtTime(0.35, t0 + 0.04); env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  n.connect(hp); hp.connect(env); env.connect(out); n.start(t0); n.stop(t0 + dur + 0.05);
+}
+// Real recordings (Wikimedia Commons, see assets/sounds/CREDITS.md). Each kind has a few takes so it never sounds
+// like the same clip on repeat; Mina plays them a little higher (she's the smaller voice). Anything without a recording,
+// or a clip that hasn't loaded yet, falls back to the synthesised voice below.
+const CLIPS = {
+  meow: ['meow1', 'meow2', 'meow3', 'meow4', 'meow5', 'meow6', 'meow7', 'meow8', 'meow9', 'meow10', 'meow11', 'meow12'],
+  mew: ['mew1', 'mew2', 'mew3', 'mew4', 'meow12', 'meow4'],
+  mrrp: ['mrrp1'], chirp: ['mrrp1', 'mew1', 'mew3'],
+  feed: ['feed2', 'meow8', 'meow3', 'meow5'], yowl: ['yowl1', 'yowl2', 'yowl5', 'feed2'],
+  purr: ['purr1', 'purr4', 'purr5'], hiss: ['hiss1'],
+};
+const CLIP_GAIN = { purr: 0.75, hiss: 0.8, yowl: 0.85 };
+const clipBuf = {}; let clipsAsked = false; const lastClip = {};
+function loadClips() {
+  if (clipsAsked || !AC || AC instanceof OfflineAudioContext) return; clipsAsked = true;
+  for (const name of new Set(Object.values(CLIPS).flat())) {
+    const x = new XMLHttpRequest(); x.open('GET', `../assets/sounds/${name}.ogg`); x.responseType = 'arraybuffer';
+    x.onload = () => { if (x.response && x.response.byteLength) AC.decodeAudioData(x.response).then(b => { clipBuf[name] = b; }).catch(e => console.warn('clip decode', name, e && e.message)); };
+    x.onerror = () => console.warn('clip load failed', name); x.send();
+  }
+}
+function playClip(cat, kind, opts = {}) {
+  const list = (CLIPS[kind] || []).filter(n => clipBuf[n]); if (!list.length) return false;
+  let name = pick(list); if (list.length > 1 && name === lastClip[kind]) name = pick(list.filter(n => n !== lastClip[kind])); lastClip[kind] = name;
+  const buf = clipBuf[name], t0 = AC.currentTime + 0.01 + (opts.at || 0);
+  const src = AC.createBufferSource(); src.buffer = buf;
+  src.playbackRate.value = (cat.id === 'mina' ? 1.1 : 0.97) * rnd(0.95, 1.05) * (opts.rate || 1); // small natural variation
+  const g = AC.createGain(); const vol = (CLIP_GAIN[kind] || 1) * (opts.gain || 1); g.gain.value = vol;
+  src.connect(g); g.connect(pan(cat.x));
+  if (opts.dur && opts.dur < buf.duration) { g.gain.setValueAtTime(vol, t0 + opts.dur - 0.35); g.gain.linearRampToValueAtTime(0.0001, t0 + opts.dur); src.start(t0, 0, opts.dur + 0.05); }
+  else src.start(t0);
+  return true;
+}
+const lastSound = new Map();
+function sound(cat, kind) {
+  if (!cat || !audioOn()) return;
+  const now = performance.now(); if (now - (lastSound.get(cat) || 0) < (kind === 'purr' ? 2500 : 700)) return; lastSound.set(cat, now);
+  try {
+    loadClips();
+    if (kind === 'purr' ? playClip(cat, 'purr', { dur: rnd(1.8, 3.2) }) : kind === 'chirp' ? playClip(cat, 'chirp', { rate: 1.15, gain: 0.8 }) : playClip(cat, kind)) return;
+    if (kind === 'meow') vocal(cat, { dur: rnd(0.5, 0.75) });
+    else if (kind === 'mew') vocal(cat, { dur: rnd(0.22, 0.32), f: [700, 880, 640], f1: [700, 1000, 800], f2: [2100, 1900, 1700], gain: 0.4 });
+    else if (kind === 'mrrp') vocal(cat, { dur: 0.32, f: [380, 560, 600], f1: [450, 700, 800], f2: [1500, 1700, 1800], trill: 28, gain: 0.45 });
+    else if (kind === 'chirp') vocal(cat, { dur: 0.16, f: [800, 1100, 950], f1: [800, 1100, 900], f2: [2200, 2300, 2100], gain: 0.35 });
+    else if (kind === 'yawn') vocal(cat, { dur: 1.0, f: [420, 520, 300], f1: [600, 900, 400], f2: [1600, 1300, 900], gain: 0.3 });
+    else if (kind === 'feed') vocal(cat, { dur: 0.9, f: [480, 820, 420], f1: [450, 1000, 500], f2: [2000, 1500, 1000], gain: 0.55 }); // the long, demanding one
+    else if (kind === 'yowl') vocal(cat, { dur: rnd(1.4, 1.9), f: [330, 640, 360], f1: [400, 1000, 450], f2: [1500, 1300, 900], gain: 0.45, vibDepth: 28 });
+    else if (kind === 'chatter') chatterSound(cat);
+    else if (kind === 'growl') growlSound(cat);
+    else if (kind === 'purr') purrSound(cat, rnd(1.6, 2.6));
+    else if (kind === 'hiss') hissSound(cat);
+  } catch (e) { console.warn("sound failed", kind, e && e.message); } // audio is a nice-to-have
+}
+function soundForText(t) {
+  t = t.toLowerCase();
+  if (/hss|enough/.test(t)) return 'hiss';
+  if (/rawr|grr/.test(t)) return 'growl';
+  if (/ek-ek/.test(t)) return 'chatter';
+  if (/mrrrow|maoww|yowl/.test(t)) return 'yowl';
+  if (/prr/.test(t)) return 'purr';
+  if (/mrr|hey/.test(t)) return 'mrrp';
+  if (/yawn|sleepy|zzz/.test(t)) return 'yawn';
+  if (/feed|food|water|thirsty|dinner/.test(t)) return 'feed';
+  if (/!!!|nyoom|zoom|slurp/.test(t)) return 'chirp';
+  if (/tag|got|en garde/.test(t)) return 'mew';
+  return Math.random() < 0.6 ? 'meow' : 'mew';
+}
+
+// ---------------- toys & food ----------------
+const BOWL = ['..cccccccccc..', '.cddddddddddc.', 'aaaaaaaaaaaaaa', 'abbbbbbbbbbbba', '.abbbbbbbbbba.', '..aaaaaaaaaa..'];
+const BOWLPAL = { a: '#3d5fa8', b: '#6f93d9', c: '#9a6234', d: '#c98a4c' };
+const FISH = ['..a....aa.', '.aba..abba', 'abbbaabbca', 'abbbbbbbba', 'abbbaabbca', '.aba..abba', '..a....aa.'];
+const FISHPAL = { a: '#5a4030', b: '#f0a060', c: '#ffffff' };
+const MOUSE = ['.......bb...', '......bppb..', '...aaaaaabb.', '..aaaaaaaaae', 'caaaaaaaaaa.', '.c.d...d....'];
+const MOUSEPAL = { a: '#9a9aa6', b: '#c7c7d1', p: '#f2a7b8', c: '#d58a9a', d: '#55555f', e: '#222' };
+const WATERPAL = { a: '#3d5fa8', b: '#6f93d9', c: '#7fd0ff', d: '#c2ecff' };
+const FEATHER = ['....a', '...ab', '..abb', '.abbc', 'abbc.', 'abc..', 'ac...', 'c....'];
+const FEATHERPAL = { a: '#5b3f8c', b: '#a77be0', c: '#e9d8ff' };
+
+function spawnBowl(kind = 'food') {
+  const key = kind === 'water' ? 'water' : 'bowl'; const other = world[key === 'water' ? 'bowl' : 'water'];
+  const c = world.cats[0];
+  const x = cursor.inside ? clamp(cursor.x, minX() + 60, maxX() - 60) : (c ? clamp(c.x + 160 * S.size, minX() + 60, maxX() - 60) : L.wa.x + L.wa.w / 2);
+  let bx = x; if (other && Math.abs(other.x - bx) < 140 * S.size) bx = clamp(other.x + (other.x > (minX() + maxX()) / 2 ? -1 : 1) * 150 * S.size, minX() + 60, maxX() - 60);
+  const b = world[key] = { kind, x: bx, food: 100, users: [], emptyT: -1 };
+  world.cats.forEach((cat, i) => { if (!cat.held && !/dinner|drink|munching|lapping/.test(cat.act)) { b.users.push(cat); cat.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); if (this.sleeping) yield* this.wakeUp(); say(this, kind === 'water' ? (i ? 'slurp' : 'water!') : (i ? 'mew!' : 'dinner!')); if (i) yield* this.wait(0.4); yield* this.eatFrom(b); }, 2); } });
+}
+function dropTreat(forCat) {
+  const c = forCat || pick(world.cats);
+  const x = cursor.inside && !forCat ? clamp(cursor.x, minX(), maxX()) : clamp((c ? c.x : L.wa.x + L.wa.w / 2) + rnd(-120, 120) * S.size, minX(), maxX());
+  const y = cursor.inside && !forCat ? Math.min(cursor.y, floorY() - 60) : floorY() - rnd(260, 380) * S.size;
+  const tr = { x, y, vy: 0, landed: false, age: 0, by: null };
+  world.treats.push(tr);
+  // the closest awake cat wants it most, the other one comes too
+  const cats = [...world.cats].filter(k => !k.held).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x));
+  cats.forEach((k, i) => { if (forCat && k !== forCat) return; k.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); if (this.sleeping) yield* this.wakeUp(); if (i) yield* this.wait(0.3); yield* this.getTreat(tr); }, 2); });
+}
+function startLaser(kind = 'laser') {
+  const x = cursor.inside ? clamp(cursor.x, minX(), maxX()) : L.wa.x + L.wa.w / 2;
+  world.laser = { kind, x, y: kind === 'mouse' ? floorY() - 2 : floorY() - 40, tx: x, ty: floorY() - 10, pause: 0.6, until: performance.now() + (kind === 'mouse' ? 30000 : 22000), flee: false, dir: 1 };
+  world.cats.forEach(c => c.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); if (this.sleeping) yield* this.wakeUp(); yield* this.chaseLaser(world.laser); }, 2));
+}
+function startFeather() {
+  world.feather = { until: performance.now() + 25000 };
+  world.cats.forEach((c, i) => c.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); if (this.sleeping) yield* this.wakeUp(); yield* this.wait(i * 0.5); yield* this.chase(24, 'after the feather'); }, 2));
+}
+function updateToys(dt) {
+  const s = S.size, now = performance.now();
+  for (const tr of world.treats) {
+    tr.age += dt;
+    if (!tr.landed) { tr.vy += 1600 * s * dt; tr.y += tr.vy * dt; if (tr.y >= floorY() - 6 * s) { tr.y = floorY() - 6 * s; tr.landed = true; spawnDust(tr.x, floorY(), s * 0.6); } }
+  }
+  world.treats = world.treats.filter(t => t.age < 40);
+  for (const key of ['bowl', 'water']) { const b = world[key]; if (b && b.food <= 0) { b.emptyT = (b.emptyT < 0 ? 0 : b.emptyT) + dt; if (b.emptyT > 8) world[key] = null; } }
+  const lz = world.laser;
+  if (lz) {
+    if (now > lz.until) { world.laser = null; }
+    else {
+      const d = Math.hypot(lz.tx - lz.x, lz.ty - lz.y);
+      const ground = lz.kind === 'mouse'; const hi = () => ground ? 2 : (Math.random() < 0.3 ? rnd(60, 220) * s : rnd(2, 20));
+      if (lz.flee) { lz.flee = false; lz.pause = 0; lz.tx = clamp(lz.x + pick([-1, 1]) * rnd(220, 500) * s, minX(), maxX()); lz.ty = floorY() - hi(); }
+      if (d < 4) { lz.pause -= dt; if (lz.pause <= 0) { lz.pause = rnd(0.2, 1.4); lz.tx = clamp(lz.x + rnd(-450, 450) * s, minX(), maxX()); lz.ty = floorY() - hi(); } }
+      else { if (Math.abs(lz.tx - lz.x) > 1) lz.dir = sgn(lz.tx - lz.x); const sp = Math.min(d, (ground ? (d > 200 ? 520 : 380) : (d > 200 ? 1300 : 700)) * s * dt); lz.x += (lz.tx - lz.x) / d * sp; lz.y += (lz.ty - lz.y) / d * sp; }
+    }
+  }
+  if (world.feather && now > world.feather.until) world.feather = null;
+}
+// Food: a cream, speckled ceramic bowl with cat ears, tilted forward on a little pedestal (like Marius's photo).
+// Water: a small pet fountain - white base, frosted blue tank, steel top and a spout with running water.
+// Both are drawn with paths so they scale smoothly; the food heap / water level follow how much is left.
+function seeded(b, n) { if (!b.seed || b.seed.length < n) { b.seed = []; for (let i = 0; i < n; i++) b.seed.push([Math.random(), Math.random(), Math.random()]); } return b.seed; }
+function speckle(b, x, y, w, h, n, s, col) {
+  const sd = seeded(b, 140); ctx.fillStyle = col;
+  for (let i = 0; i < n; i++) { const [a, c, d] = sd[(i + 60) % sd.length]; ctx.globalAlpha *= 1; ctx.beginPath(); ctx.arc(x + a * w, y + c * h, (0.35 + d * 0.45) * s, 0, Math.PI * 2); ctx.fill(); }
+}
+function drawBowl(b, s) {
+  const alpha = b.emptyT > 5 ? clamp((8 - b.emptyT) / 3, 0, 1) : 1;
+  ctx.save(); ctx.globalAlpha = alpha;
+  const r = b.kind === 'water' ? drawFountain(b, s) : drawFoodBowl(b, s);
+  ctx.restore(); return r;
+}
+function drawFoodBowl(b, s) {
+  const cx = b.x, bot = floorY() + 1, lvl = clamp(b.food / 100, 0, 1);
+  const pT = bot - 11 * s, oy = bot - 36 * s, rx = 31 * s, ry = 10.5 * s; // pedestal top, opening centre, opening radii
+  ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(cx, bot - 1, 24 * s, 3.6 * s, 0, 0, Math.PI * 2); ctx.fill(); // shadow
+  const cream = (x0, x1) => { const g = ctx.createLinearGradient(x0, 0, x1, 0); g.addColorStop(0, '#d9cfbf'); g.addColorStop(0.3, '#f6f1e8'); g.addColorStop(0.55, '#efe8dc'); g.addColorStop(1, '#cfc4b2'); return g; };
+  // pedestal
+  const ped = () => { ctx.beginPath(); ctx.moveTo(cx - 13 * s, pT); ctx.bezierCurveTo(cx - 15 * s, bot - 6 * s, cx - 20 * s, bot - 3 * s, cx - 20 * s, bot - 1.5 * s); ctx.ellipse(cx, bot - 1.5 * s, 20 * s, 2.2 * s, 0, Math.PI, 0, true); ctx.bezierCurveTo(cx + 20 * s, bot - 3 * s, cx + 15 * s, bot - 6 * s, cx + 13 * s, pT); ctx.closePath(); };
+  ctx.fillStyle = cream(cx - 20 * s, cx + 20 * s); ped(); ctx.fill(); ctx.strokeStyle = 'rgba(90,75,55,.28)'; ctx.lineWidth = 0.8; ctx.stroke();
+  ctx.save(); ped(); ctx.clip(); speckle(b, cx - 20 * s, pT, 40 * s, 11 * s, 18, s, 'rgba(150,130,105,.35)'); ctx.restore();
+  // inside of the bowl: back wall with two ears, seen through the tilted opening
+  const back = () => {
+    ctx.beginPath(); ctx.moveTo(cx - rx, oy);
+    ctx.bezierCurveTo(cx - rx, oy - 7 * s, cx - 29 * s, oy - 13 * s, cx - 26 * s, oy - 17 * s); // left cheek up to the ear
+    ctx.quadraticCurveTo(cx - 24 * s, oy - 25 * s, cx - 20 * s, oy - 27 * s); // ear tip
+    ctx.quadraticCurveTo(cx - 15 * s, oy - 22 * s, cx - 11 * s, oy - 19.5 * s);
+    ctx.quadraticCurveTo(cx, oy - 22.5 * s, cx + 11 * s, oy - 19.5 * s); // top of the head
+    ctx.quadraticCurveTo(cx + 15 * s, oy - 22 * s, cx + 20 * s, oy - 27 * s);
+    ctx.quadraticCurveTo(cx + 24 * s, oy - 25 * s, cx + 26 * s, oy - 17 * s);
+    ctx.bezierCurveTo(cx + 29 * s, oy - 13 * s, cx + rx, oy - 7 * s, cx + rx, oy);
+    ctx.ellipse(cx, oy, rx, ry, 0, 0, Math.PI, false); ctx.closePath();
+  };
+  const ig = ctx.createLinearGradient(0, oy - 27 * s, 0, oy + ry); ig.addColorStop(0, '#fbf8f2'); ig.addColorStop(0.55, '#e9e1d4'); ig.addColorStop(1, '#d2c7b5');
+  ctx.fillStyle = ig; back(); ctx.fill(); ctx.strokeStyle = 'rgba(90,75,55,.3)'; ctx.lineWidth = 0.9; ctx.stroke();
+  ctx.save(); back(); ctx.clip();
+  speckle(b, cx - rx, oy - 27 * s, rx * 2, 27 * s + ry, 40, s, 'rgba(150,130,105,.28)');
+  ctx.fillStyle = 'rgba(120,100,75,.16)'; ctx.beginPath(); ctx.ellipse(cx, oy + 3 * s, 22 * s, 7 * s, 0, 0, Math.PI * 2); ctx.fill(); // shadowed bottom
+  if (lvl > 0) { // kibble: little brown hearts heaped at the front of the tilted bowl
+    const sd = seeded(b, 140), n = Math.round(34 * lvl), cols = ['#7a4a22', '#8e5a2c', '#6a3e1c', '#9c6633', '#a8723c'];
+    for (let i = 0; i < n; i++) {
+      const [a, c, d] = sd[i]; const ang = a * Math.PI * 2, rr = Math.sqrt(c);
+      const kx = cx + Math.cos(ang) * 17 * s * rr, ky = oy + 3 * s + Math.sin(ang) * 5 * s * rr - (1 - rr) * 4 * s * lvl;
+      ctx.save(); ctx.translate(kx, ky); ctx.rotate((d - 0.5) * 1.6); ctx.fillStyle = cols[Math.floor(d * cols.length)];
+      const k = 2.1 * s; ctx.beginPath(); ctx.moveTo(0, k * 0.9); ctx.bezierCurveTo(-k * 1.3, 0, -k * 0.8, -k * 1.1, 0, -k * 0.45); ctx.bezierCurveTo(k * 0.8, -k * 1.1, k * 1.3, 0, 0, k * 0.9); ctx.fill();
+      ctx.fillStyle = 'rgba(255,225,180,.35)'; ctx.beginPath(); ctx.arc(-k * 0.35, -k * 0.35, k * 0.28, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    }
+  }
+  ctx.restore();
+  // outside of the bowl, below the front rim
+  const front = () => { ctx.beginPath(); ctx.moveTo(cx - rx, oy); ctx.ellipse(cx, oy, rx, ry, 0, Math.PI, 0, true); ctx.bezierCurveTo(cx + rx, oy + 18 * s, cx + 17 * s, pT - 1 * s, cx + 12 * s, pT + 0.5 * s); ctx.lineTo(cx - 12 * s, pT + 0.5 * s); ctx.bezierCurveTo(cx - 17 * s, pT - 1 * s, cx - rx, oy + 18 * s, cx - rx, oy); ctx.closePath(); };
+  ctx.fillStyle = cream(cx - rx, cx + rx); front(); ctx.fill(); ctx.strokeStyle = 'rgba(90,75,55,.3)'; ctx.stroke();
+  ctx.save(); front(); ctx.clip(); speckle(b, cx - rx, oy, rx * 2, pT - oy, 34, s, 'rgba(150,130,105,.32)');
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(cx - 13 * s, oy + 9 * s, 7 * s, 3 * s, -0.3, 0, Math.PI * 2); ctx.fill(); ctx.restore(); // glaze shine
+  ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.4 * s; ctx.beginPath(); ctx.ellipse(cx, oy, rx - 0.8 * s, ry - 0.8 * s, 0, Math.PI * 0.08, Math.PI * 0.92); ctx.stroke(); // rounded rim
+  return { x: cx - rx - 8, y: oy - 30 * s, w: rx * 2 + 16, h: bot - oy + 34 * s };
+}
+function drawFountain(b, s) {
+  const cx = b.x, bot = floorY() + 1, lvl = clamp(b.food / 100, 0, 1), t = performance.now() / 1000;
+  const W = 34 * s, top = bot - 34 * s, ry = 6 * s, baseH = 8 * s, rad = 9 * s;
+  ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(cx, bot - 1, W * 1.02, 4 * s, 0, 0, Math.PI * 2); ctx.fill();
+  const body = () => { ctx.beginPath(); ctx.moveTo(cx - W, top); ctx.lineTo(cx - W, bot - rad); ctx.quadraticCurveTo(cx - W, bot - 1, cx - W + rad, bot - 1); ctx.lineTo(cx + W - rad, bot - 1); ctx.quadraticCurveTo(cx + W, bot - 1, cx + W, bot - rad); ctx.lineTo(cx + W, top); ctx.ellipse(cx, top, W, ry, 0, 0, Math.PI, false); ctx.closePath(); };
+  // frosted blue tank
+  const tg = ctx.createLinearGradient(cx - W, 0, cx + W, 0); tg.addColorStop(0, '#9fb9c4'); tg.addColorStop(0.3, '#dbe8ec'); tg.addColorStop(0.6, '#c3d7de'); tg.addColorStop(1, '#8eaab6');
+  ctx.fillStyle = tg; body(); ctx.fill();
+  ctx.save(); body(); ctx.clip();
+  const wl = (bot - baseH) - (bot - baseH - top - ry) * (0.15 + 0.75 * lvl); // water line inside the tank
+  ctx.fillStyle = 'rgba(70,140,175,.22)'; ctx.fillRect(cx - W, wl, W * 2, bot - wl);
+  ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.fillRect(cx - W * 0.62, top + ry, 4 * s, bot - top - baseH - ry - 2 * s); // glossy streak
+  // white base
+  const bg = ctx.createLinearGradient(cx - W, 0, cx + W, 0); bg.addColorStop(0, '#d8dadb'); bg.addColorStop(0.35, '#fbfbfa'); bg.addColorStop(1, '#cfd2d3');
+  ctx.fillStyle = bg; ctx.beginPath(); ctx.moveTo(cx - W, bot - baseH); ctx.quadraticCurveTo(cx, bot - baseH + 3.5 * s, cx + W, bot - baseH); ctx.lineTo(cx + W, bot); ctx.lineTo(cx - W, bot); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(40,60,70,.3)'; ctx.lineWidth = 0.9; body(); ctx.stroke();
+  ctx.strokeStyle = '#3fa7a6'; ctx.lineWidth = 1.1 * s; ctx.beginPath(); ctx.ellipse(cx, top + 2.4 * s, W - 0.3 * s, ry, 0, 0.05, Math.PI - 0.05); ctx.stroke(); // thin teal band under the lid
+  // steel lid with water on it
+  const sg = ctx.createLinearGradient(cx - W, 0, cx + W, 0); sg.addColorStop(0, '#8d949a'); sg.addColorStop(0.3, '#eef1f3'); sg.addColorStop(0.55, '#b9c0c6'); sg.addColorStop(1, '#7d858c');
+  ctx.fillStyle = sg; ctx.beginPath(); ctx.ellipse(cx, top, W, ry, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(60,70,80,.45)'; ctx.lineWidth = 0.9; ctx.stroke();
+  const iw = W - 3 * s, ih = ry - 1.6 * s;
+  const wg = ctx.createLinearGradient(0, top - ih, 0, top + ih); wg.addColorStop(0, lvl > 0 ? '#b8d4df' : '#9aa3aa'); wg.addColorStop(1, lvl > 0 ? '#7fa9bd' : '#6f787f');
+  ctx.fillStyle = wg; ctx.beginPath(); ctx.ellipse(cx, top + 0.4 * s, iw, ih, 0, 0, Math.PI * 2); ctx.fill();
+  const spX = cx - 13 * s, spTop = top - 22 * s, landX = spX + 9 * s, landY = top + 0.5 * s;
+  if (lvl > 0) { // ripples where the stream lands
+    for (let i = 0; i < 2; i++) { const rp = (t * 0.9 + i * 0.5) % 1; ctx.strokeStyle = `rgba(255,255,255,${0.7 * (1 - rp)})`; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.ellipse(landX, landY, (2 + 9 * rp) * s, (0.8 + 2.6 * rp) * s, 0, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(cx + 8 * s, top - 0.4 * s, iw * 0.4, ih * 0.45, 0, Math.PI * 1.1, Math.PI * 1.7); ctx.stroke();
+  }
+  // white spout column with a flat cap
+  const cg = ctx.createLinearGradient(spX - 4 * s, 0, spX + 4 * s, 0); cg.addColorStop(0, '#d9dcdd'); cg.addColorStop(0.45, '#ffffff'); cg.addColorStop(1, '#c9cdcf');
+  ctx.fillStyle = cg; ctx.beginPath(); ctx.moveTo(spX - 5 * s, top + 1 * s); ctx.quadraticCurveTo(spX - 3.2 * s, top - 4 * s, spX - 3.2 * s, spTop + 3 * s); ctx.lineTo(spX + 3.2 * s, spTop + 3 * s); ctx.quadraticCurveTo(spX + 3.2 * s, top - 4 * s, spX + 5 * s, top + 1 * s); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(60,70,80,.3)'; ctx.stroke();
+  ctx.fillStyle = '#fbfbfb'; ctx.beginPath(); ctx.moveTo(spX - 9 * s, spTop + 1.5 * s); ctx.lineTo(spX + 8 * s, spTop - 1.2 * s); ctx.quadraticCurveTo(spX + 10 * s, spTop, spX + 8 * s, spTop + 2 * s); ctx.lineTo(spX - 8 * s, spTop + 4.6 * s); ctx.quadraticCurveTo(spX - 10.5 * s, spTop + 3.5 * s, spX - 9 * s, spTop + 1.5 * s); ctx.fill(); ctx.stroke();
+  if (lvl > 0) { // the running stream: a curved ribbon with moving glints
+    const sx = spX + 6.5 * s, sy = spTop + 2.2 * s, p = (u) => [sx + (landX - sx) * u + 2.5 * s * Math.sin(u * Math.PI), sy + (landY - sy) * u * u];
+    ctx.strokeStyle = 'rgba(190,225,240,.85)'; ctx.lineWidth = 1.8 * s; ctx.lineCap = 'round'; ctx.beginPath(); for (let u = 0; u <= 1.001; u += 0.1) { const [x, y] = p(u); u ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 0.9 * s;
+    for (let i = 0; i < 3; i++) { const u0 = (t * 1.6 + i / 3) % 1, u1 = Math.min(1, u0 + 0.12); const [x0, y0] = p(u0), [x1, y1] = p(u1); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
+    ctx.lineCap = 'butt';
+  }
+  return { x: cx - W - 8, y: spTop - 8 * s, w: W * 2 + 16, h: bot - spTop + 14 * s };
+}
+// A little brown field mouse (side view, facing right): soft fur, cream belly, big pink ears, long tail.
+// Its legs scurry while it moves and it sits still in the pauses.
+function drawMouse(lz, s) {
+  const x = lz.x, gy = floorY() + 1, moving = Math.hypot(lz.tx - lz.x, lz.ty - lz.y) > 4, t = performance.now() / 1000;
+  const k = s * 1.05, bob = moving ? Math.abs(Math.sin(t * 22)) * 1.6 * k : 0, by = gy - 9.5 * k - bob;
+  ctx.save(); ctx.translate(x, 0); if (lz.dir < 0) ctx.scale(-1, 1);
+  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(0, gy - 0.5, 15 * k, 2 * k, 0, 0, Math.PI * 2); ctx.fill();
+  // tail
+  const wag = Math.sin(t * (moving ? 9 : 2)) * 3 * k;
+  ctx.strokeStyle = '#c9958a'; ctx.lineCap = 'round'; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.moveTo(-12 * k, by + 1 * k);
+  ctx.bezierCurveTo(-22 * k, by + 4 * k + wag, -30 * k, by - 6 * k - wag, -38 * k, by - 12 * k + wag); ctx.stroke(); ctx.lineWidth = 0.8 * k; ctx.stroke();
+  // legs (pink feet)
+  const ph = moving ? t * 22 : 0;
+  ctx.strokeStyle = '#d99a9a'; ctx.lineWidth = 1.4 * k;
+  for (const [lx, o] of [[-8, 0], [-5, Math.PI], [7, Math.PI * 0.5], [9, Math.PI * 1.5]]) {
+    const sw = moving ? Math.sin(ph + o) * 3.2 * k : 0; ctx.beginPath(); ctx.moveTo(lx * k, by + 3 * k); ctx.lineTo(lx * k + sw, gy - 0.6 * k); ctx.lineTo(lx * k + sw + 2 * k, gy - 0.6 * k); ctx.stroke();
+  }
+  // body
+  const g = ctx.createLinearGradient(0, by - 9 * k, 0, by + 6 * k); g.addColorStop(0, '#6e4a2c'); g.addColorStop(0.45, '#9a6c43'); g.addColorStop(0.8, '#b58a5f'); g.addColorStop(1, '#efe0c8');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(-1 * k, by - 1 * k, 14 * k, 8.2 * k, -0.05, 0, Math.PI * 2); ctx.fill();
+  // head
+  ctx.beginPath(); ctx.moveTo(8 * k, by - 7 * k); ctx.quadraticCurveTo(15 * k, by - 7 * k, 22 * k, by - 0.8 * k); ctx.quadraticCurveTo(22.6 * k, by + 1 * k, 20 * k, by + 1.4 * k); ctx.quadraticCurveTo(13 * k, by + 4 * k, 7 * k, by + 4 * k); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(240,226,204,.9)'; ctx.beginPath(); ctx.ellipse(3 * k, by + 5 * k, 9 * k, 2.4 * k, 0, 0, Math.PI * 2); ctx.fill(); // cream belly
+  // fur strokes
+  const sd = seeded(lz, 40); ctx.lineWidth = 0.6 * k;
+  for (let i = 0; i < 26; i++) { const [a, c, d] = sd[i]; const fx = (-13 + a * 24) * k, fy = by + (-7 + c * 9) * k; ctx.strokeStyle = d < 0.5 ? 'rgba(60,38,20,.45)' : 'rgba(210,170,120,.4)'; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx - 2.2 * k, fy + 0.6 * k); ctx.stroke(); }
+  // ear
+  ctx.fillStyle = '#8a5f3a'; ctx.beginPath(); ctx.ellipse(10 * k, by - 9.5 * k, 5.2 * k, 5.8 * k, -0.25, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e9a6a2'; ctx.beginPath(); ctx.ellipse(10.6 * k, by - 9.2 * k, 3.6 * k, 4.3 * k, -0.25, 0, Math.PI * 2); ctx.fill();
+  // eye, nose, whiskers
+  ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(15 * k, by - 3.2 * k, 1.6 * k, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(15.5 * k, by - 3.7 * k, 0.5 * k, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e07b86'; ctx.beginPath(); ctx.arc(22 * k, by - 0.2 * k, 1 * k, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(240,240,240,.75)'; ctx.lineWidth = 0.45 * k;
+  for (const [dx, dy] of [[8, -3], [9, 0], [8, 2.5]]) { ctx.beginPath(); ctx.moveTo(20 * k, by); ctx.lineTo((20 + dx) * k, by + dy * k); ctx.stroke(); }
+  ctx.lineCap = 'butt'; ctx.restore();
+  return { x: x - 45 * k, y: by - 20 * k, w: 90 * k, h: gy - by + 26 * k };
+}
+
+function drawToys(dirty) {
+  const s = S.size; const px = Math.max(3, Math.round(3.6 * s)), spx = Math.max(2, Math.round(3 * s));
+  for (const b of [world.bowl, world.water]) { if (b) dirty.push(drawBowl(b, s)); }
+  for (const tr of world.treats) {
+    const w = FISH[0].length * spx, h = FISH.length * spx; const x = Math.round(tr.x - w / 2), y = Math.round(tr.y - h / 2);
+    drawBits(FISH, FISHPAL, x, y, spx, clamp((40 - tr.age) / 2, 0, 1));
+    dirty.push({ x: x - 4, y: y - 30, w: w + 8, h: h + 60 });
+  }
+  const lz = world.laser;
+  if (lz && lz.kind === 'mouse') {
+    dirty.push(drawMouse(lz, s));
+  } else if (lz) {
+    const g = ctx.createRadialGradient(lz.x, lz.y, 0, lz.x, lz.y, 12);
+    g.addColorStop(0, 'rgba(255,40,40,1)'); g.addColorStop(0.35, 'rgba(255,30,30,0.8)'); g.addColorStop(1, 'rgba(255,0,0,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(lz.x, lz.y, 12, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff0f0'; ctx.beginPath(); ctx.arc(lz.x, lz.y, 2, 0, 7); ctx.fill();
+    dirty.push({ x: lz.x - 16, y: lz.y - 16, w: 32, h: 32 });
+  }
+  if (world.feather && cursor.inside) {
+    const fx = Math.round(cursor.x), fy = Math.round(cursor.y);
+    ctx.strokeStyle = 'rgba(80,60,40,.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(fx + 0.5, 0); ctx.lineTo(fx + 0.5, fy + 2); ctx.stroke();
+    drawBits(FEATHER, FEATHERPAL, fx - 2 * spx, fy + 2, spx);
+    dirty.push({ x: fx - 8, y: -2, w: 16, h: fy + 4 }); dirty.push({ x: fx - 3 * px, y: fy - 4, w: 8 * px, h: 10 * px });
+  }
+}
+
+// ---------------- cats management ----------------
+function syncCats() {
+  const want = S.cats;
+  world.cats = world.cats.filter(c => want.includes(c.id));
+  want.forEach((id, i) => {
+    if (world.cats.some(c => c.id === id)) return;
+    const c = new Cat(id, i);
+    const fromLeft = i % 2 === 0;
+    c.x = fromLeft ? L.wa.x - 80 : L.wa.x + L.wa.w + 80; c.y = floorY(); c.setDir(fromLeft ? 1 : -1);
+    c.run((function* () { yield* c.wait(i * 1.2); yield* c.moveTo(fromLeft ? L.wa.x + rnd(150, 400) : L.wa.x + L.wa.w - rnd(150, 400), 70, 'walk', 8); })(), 1);
+    world.cats.push(c);
+  });
+  world.cats.sort((a, b) => S.cats.indexOf(a.id) - S.cats.indexOf(b.id));
+}
+function targets(which) { return which === 'all' ? world.cats : world.cats.filter(c => c.id === which); }
+function doAction(cat, action) {
+  const list = targets(cat); if (action === 'ball') { spawnBall(); world.cats.forEach(c => c.interrupt(function* () { yield* this.chaseBall(world.ball); }, 1)); return; }
+  if (action === 'removeball') { world.ball = null; world.laser = null; world.feather = null; world.treats = []; return; }
+  if (action === 'laser') { startLaser(); return; }
+  if (action === 'feather') { startFeather(); return; }
+  if (action === 'dinner') { spawnBowl('food'); return; }
+  if (action === 'water') { spawnBowl('water'); return; }
+  if (['together', 'wrestle', 'tag', 'groombuddy', 'cuddle'].includes(action)) {
+    const a = cat === 'all' ? world.cats[0] : list[0]; const b = world.cats.find(c => c !== a);
+    if (!a || !b) return;
+    for (const c of [a, b]) { if (c.held) return; }
+    const g = action === 'together' ? pick(['wrestle', 'tag', 'groombuddy']) : action;
+    a.interrupt(function* () {
+      for (const c of [this, b]) { if (c.y < floorY() - 4) { if (c === this) yield* this.comeDown(); else { c.y = floorY(); c.perched = false; } } }
+      if (this.sleeping) yield* this.wakeUp();
+      if (b.prio > 1 && !b.puppetOf) { b.script = null; b.prio = 0; }
+      if (g === 'wrestle') yield* this.playFight(b); else if (g === 'tag') yield* this.tagGame(b);
+      else if (g === 'groombuddy') yield* this.groomBuddy(b); else yield* this.cuddleNap(b);
+    }, 2);
+    return;
+  }
+  if (action === 'mouse') { startLaser('mouse'); return; }
+  if (action === 'treat') { dropTreat(cat === 'all' ? null : list[0]); return; }
+  if (action === 'card') { openCard(list[0] || world.cats[0]); return; }
+  if (action === 'zoomies') { list.forEach((c, i) => c.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); if (this.sleeping) yield* this.wakeUp(); yield* this.zoomies(rnd(7, 11), i ? list[0] : null); }, 2)); return; }
+  list.forEach((c, i) => {
+    const P = 2;
+    switch (action) {
+      case 'pet': c.interrupt(c.pet, P); break;
+      case 'hop': c.interrupt(function* () { yield* this.jumpTo(this.x + this.dir * 60 * this.s, floorY(), 60); }, P); break;
+      case 'stretch': c.interrupt(function* () { yield* this.wakeUp(); }, P); break;
+      case 'groom': c.interrupt(c.groom, P); break;
+      case 'nap': c.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); const tx = clamp(this.x, minX(), maxX()); yield* this.walkTo(tx); yield* this.sleepOn(30 + (100 - this.st.energy) * 2.4); }, P); break;
+      case 'wake': if (c.sleeping) c.interrupt(c.wakeUp, P); break;
+      case 'comedown': c.interrupt(c.comeDown, P); break;
+      case 'follow': c.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); if (this.sleeping) yield* this.wakeUp(); yield* this.watchCursor(30, true); }, P); break;
+      case 'meow': c.interrupt(function* () { if (this.sleeping) yield* this.wakeUp(); this.setDir(sgn(cursor.x - this.x) || this.dir); this.setAnim('sit', [2, 3, 4], 3, true); say(this, pick(['meow!', 'meow', 'MEOW', 'mew'])); yield* this.wait(1.2); }, P); break;
+      case 'purr': c.interrupt(function* () { this.act = 'purring'; sound(this, 'purr'); for (let i = 0; i < 3; i++) addParticle('heart', this.x + rnd(-15, 15) * this.s, this.y - this.h * 0.8); this.setAnim('idle', [0, 1, 2, 1], 1.4, true); yield* this.wait(2.4); }, P); break;
+      case 'chirp': c.interrupt(function* () { if (this.sleeping) yield* this.wakeUp(); say(this, pick(['mrrp!', 'mrrt?'])); this.setAnim('sit', [2, 3, 4], 3, true); yield* this.wait(0.8); }, P); break;
+      case 'yowl': c.interrupt(function* () { if (this.sleeping) yield* this.wakeUp(); this.setAnim('sit', [2, 3, 4, 3], 2, true); say(this, 'MRRROWWW'); yield* this.wait(1.8); }, P); break;
+      case 'highfive': c.interrupt(function* () { if (this.sleeping) yield* this.wakeUp(); yield* this.highFive(); }, P); break;
+      case 'chase': c.interrupt(function* () { yield* this.chase(14); }, P); break;
+      case 'callover': c.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); yield* this.runTo(clamp(cursor.x, minX(), maxX()) + (i ? 90 * this.s : 0), 300); yield* this.stopRun(); yield* this.look(); }, P); break;
+    }
+  });
+}
+
+
+// ---------------- care card (click-to-open menu) ----------------
+const cardEl = document.getElementById('card');
+const card = { cat: null, tab: 'play', t: 0 };
+const TABS = {
+  play: [['🎾', 'Throw ball', 'ball'], ['🐭', 'Toy mouse', 'mouse'], ['🔴', 'Laser dot', 'laser'], ['🪶', 'Feather wand', 'feather'], ['💨', 'Zoomies!', 'zoomies-all'], ['🤼', 'Play-fight', 'wrestle'], ['🏃', 'Play tag', 'tag'], ['🧺', 'Put toys away', 'removeball']],
+  food: [['🍲', 'Dinner', 'dinner'], ['💧', 'Water', 'water'], ['🐟', 'Treat for her', 'treat-one'], ['🐠', 'Treat (drop at cursor)', 'treat']],
+  tricks: [['⬆️', 'Jump', 'hop'], ['🖐️', 'High five', 'highfive'], ['👣', 'Follow me', 'follow'], ['🙆', 'Stretch', 'stretch'], ['🧼', 'Groom', 'groom'], ['💤', 'Nap (recharge ⚡)', 'nap'], ['💞', 'Groom each other', 'groombuddy'], ['😴', 'Cuddle nap together', 'cuddle'], ['🗣️', 'Meow!', 'meow'], ['😺', 'Purr', 'purr'], ['🐦', 'Chirp / trill', 'chirp'], ['😾', 'Yowl', 'yowl']],
+};
+const STATS = [['food', '🍗', 'food'], ['water', '💧', 'water'], ['happy', '❤️', 'happy'], ['energy', '⚡', 'energy']];
+function paws(v) { let h = `<span class="pct">${Math.round(v)}%</span>`; for (let i = 0; i < 5; i++) h += `<span class="paw${v > i * 20 + 4 ? '' : ' off'}">🐾</span>`; return h; }
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
+function renderCard() {
+  const c = card.cat; if (!c) return;
+  const st = c.st; const days = Math.max(1, Math.round((Date.now() - st.since) / 864e5));
+  let body;
+  if (card.tab === 'me') {
+    const ro = S.lang === 'ro';
+    body = ro ? `<div class="me"><p>${esc(BIO_RO[c.id] || '')}</p>
+      <p>Jucăria preferată: <b>${esc(FAV_RO[c.id] || 'orice')}</b></p>
+      <p>Mângâieri: <b>${st.pets}</b> · Recompense: <b>${st.treats}</b> · Mese: <b>${st.meals}</b> · Salturi: <b>${st.hunts}</b></p>
+      <p>Locuiește pe desktopul tău de <b>${days}</b> ${days > 1 ? 'zile' : 'zi'}.</p></div>`
+    : `<div class="me"><p>${esc(BIO[c.id] || '')}</p>
+      <p>Favourite toy: <b>${esc(FAV[c.id] || 'everything')}</b></p>
+      <p>Pets: <b>${st.pets}</b> · Treats: <b>${st.treats}</b> · Meals: <b>${st.meals}</b> · Pounces: <b>${st.hunts}</b></p>
+      <p>Living on your desktop for <b>${days}</b> day${days > 1 ? 's' : ''}.</p></div>`;
+  } else {
+    body = '<div class="grid">' + TABS[card.tab].map(([ic, l, a]) => `<button data-a="${a}"><span class="ic">${ic}</span>${esc(tr(l))}</button>`).join('') + '</div>';
+  }
+  const others = world.cats.length > 1;
+  cardEl.innerHTML = `
+    <div class="roof"><span class="tag"></span><span class="rb" id="cbatt">${battHTML(st.energy, c.sleeping)}</span></div>
+    <button class="x" data-a="close" title="${tr('Close')}">×</button>
+    <div class="banner">${others ? '<button class="sw" data-a="prev">‹</button>' : ''}<div><div class="nm">${esc(c.name.toUpperCase())}</div><div class="stt" id="cstt">${esc(tr(c.status()))}</div></div>${others ? '<button class="sw" data-a="next">›</button>' : ''}</div>
+    <div class="stats">${STATS.map(([k, ic, l]) => `<div class="st"><div class="lb">${ic} ${tr(l)}</div><div class="pw" id="cs-${k}">${k === 'energy' ? battHTML(st[k], c.sleeping) : paws(st[k])}</div></div>`).join('')}</div>
+    <div class="tabs">${['play', 'food', 'tricks', 'me'].map(t => `<button data-tab="${t}" class="${card.tab === t ? 'on' : ''}">${tr(t[0].toUpperCase() + t.slice(1))}</button>`).join('')}</div>
+    ${body}`;
+}
+function refreshCard() { // cheap live update of status + paws
+  const c = card.cat; if (!c) return;
+  const cb = document.getElementById('cbatt'); if (cb) { const h = battHTML(c.st.energy, c.sleeping); if (cb.innerHTML !== h) cb.innerHTML = h; }
+  const e = document.getElementById('cstt'); if (e) { const t = tr(c.status()); if (e.textContent !== t) e.textContent = t; }
+  for (const [k] of STATS) { const el = document.getElementById('cs-' + k); if (el) { const h = k === 'energy' ? battHTML(c.st[k], c.sleeping) : paws(c.st[k]); if (el.innerHTML !== h) el.innerHTML = h; } }
+}
+// where you dragged each cat's card to (kept between runs)
+let cardPos = {}; try { cardPos = JSON.parse(localStorage.getItem('deskpet-cardpos') || '{}') || {}; } catch (e) { cardPos = {}; }
+function placeCard() {
+  const c = card.cat; if (!c) return;
+  const W = cardEl.offsetWidth || 300, H = cardEl.offsetHeight || 330;
+  let x = c.x - W / 2, y = c.y - c.h - H - 16;
+  const saved = cardPos[c.id]; if (saved) { x = saved.x; y = saved.y; } else y = Math.max(y, L.wa.y + 8);
+  x = clamp(x, 0, L.w - W); y = clamp(y, 0, L.h - 40);
+  cardEl.style.left = Math.round(x) + 'px'; cardEl.style.top = Math.round(y) + 'px';
+}
+function openCard(c) {
+  if (!c) return;
+  card.cat = c; renderCard(); cardEl.style.display = 'block'; placeCard();
+  say(c, pick(['mrrp?', 'meow!', 'prrr']));
+}
+function closeCard() { card.cat = null; cardEl.style.display = 'none'; }
+function overCard(x, y) {
+  if (!card.cat) return false;
+  const r = cardEl.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+}
+// drag the card by its top (roof + name banner + stats), anywhere on the screen.
+// Pointer capture keeps the drag tied to this one press, and any move with the button already up ends it,
+// so a release that Windows never delivers can't leave the card stuck to the cursor.
+let cardDrag = null;
+function endCardDrag() {
+  if (!cardDrag) return;
+  try { if (cardEl.hasPointerCapture(cardDrag.id)) cardEl.releasePointerCapture(cardDrag.id); } catch (e) { /* ignore */ }
+  cardDrag = null; cardEl.classList.remove('dragging');
+  try { localStorage.setItem('deskpet-cardpos', JSON.stringify(cardPos)); } catch (e) { /* ignore */ }
+}
+cardEl.addEventListener('mousedown', e => e.stopPropagation());
+cardEl.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || e.target.closest('button') || !e.target.closest('.roof, .banner, .stats')) return;
+  const r = cardEl.getBoundingClientRect();
+  cardDrag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+  try { cardEl.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  cardEl.classList.add('dragging'); setInteractive(true); e.preventDefault();
+});
+window.addEventListener('pointermove', e => {
+  if (!cardDrag) return;
+  if (!(e.buttons & 1) || !card.cat) { endCardDrag(); return; } // button is no longer held: stop
+  const W = cardEl.offsetWidth, x = clamp(e.clientX - cardDrag.dx, 0, L.w - W), y = clamp(e.clientY - cardDrag.dy, 0, L.h - 40);
+  cardEl.style.left = Math.round(x) + 'px'; cardEl.style.top = Math.round(y) + 'px';
+  cardPos[card.cat.id] = { x, y };
+}, true);
+for (const ev of ['pointerup', 'pointercancel', 'mouseup', 'blur']) window.addEventListener(ev, endCardDrag, true);
+cardEl.addEventListener('lostpointercapture', endCardDrag);
+cardEl.addEventListener('mouseup', e => e.stopPropagation());
+cardEl.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !card.cat) return;
+  if (b.dataset.tab) { card.tab = b.dataset.tab; renderCard(); return; }
+  const a = b.dataset.a, c = card.cat;
+  if (a === 'close') { closeCard(); return; }
+  if (a === 'prev' || a === 'next') { const i = world.cats.indexOf(c), n = world.cats.length; openCard(world.cats[(i + (a === 'next' ? 1 : n - 1)) % n]); return; }
+  if (a === 'zoomies-all') doAction('all', 'zoomies');
+  else if (a === 'treat-one') doAction(c.id, 'treat');
+  else if (['ball', 'mouse', 'laser', 'feather', 'dinner', 'water', 'treat', 'removeball'].includes(a)) doAction('all', a);
+  else if (['wrestle', 'tag', 'groombuddy', 'cuddle'].includes(a)) doAction(c.id, a);
+  else doAction(c.id, a);
+  b.classList.add('pop'); setTimeout(() => b.classList.remove('pop'), 180);
+});
+
+// ---------------- input ----------------
+let dragging = null, pending = null, interactiveNow = false, lastDown = null;
+function setInteractive(v) { if (v !== interactiveNow) { interactiveNow = v; api.setInteractive(v); } }
+function catAt(x, y) { for (let i = world.cats.length - 1; i >= 0; i--) if (world.cats[i].hit(x, y)) return world.cats[i]; return null; }
+window.addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
+  const c = catAt(e.clientX, e.clientY); if (!c) return;
+  const now = performance.now();
+  if (lastDown && lastDown.cat === c && now - lastDown.t < 380) { lastDown = null; pending = null; c.clicks = []; openCard(c); return; } // double-click
+  lastDown = { cat: c, t: now };
+  pending = { cat: c, x: e.clientX, y: e.clientY, t: now };
+});
+window.addEventListener('mousemove', e => {
+  cursor.x = e.clientX; cursor.y = e.clientY; cursor.inside = true;
+  if (pending && !dragging && Math.hypot(e.clientX - pending.x, e.clientY - pending.y) > 5) {
+    dragging = pending.cat; dragging.grab(pending.x, pending.y); pending = null;
+    world.cats.splice(world.cats.indexOf(dragging), 1); world.cats.push(dragging); // bring to front
+    setInteractive(true);
+  }
+  if (dragging) dragging.dragTo(e.clientX, e.clientY, performance.now());
+});
+window.addEventListener('mouseup', e => {
+  if (e.button !== 0) return;
+  if (dragging) { dragging.release(); dragging = null; }
+  else if (pending) { onClick(pending.cat); }
+  pending = null;
+});
+window.addEventListener('blur', () => { if (dragging) { dragging.release(); dragging = null; } pending = null; });
+window.addEventListener('contextmenu', e => { e.preventDefault(); if (overCard(e.clientX, e.clientY)) return; const c = catAt(e.clientX, e.clientY); api.contextMenu(c ? c.id : null); });
+function onClick(c) {
+  const now = performance.now(); c.clicks = c.clicks.filter(t => now - t < 2500); c.clicks.push(now);
+  if (c.sleeping) { c.sleeping = false; c.interrupt(function* () { for (let i = 0; i < 2; i++) addParticle('heart', this.x + rnd(-15, 15), this.y - this.h * 0.7); yield* this.jumpTo(this.x, floorY(), 34, { crouch: 0.05 }); yield* this.wakeUp(); }, 2); return; }
+  if (c.clicks.length >= 4) { c.clicks = []; c.interrupt(c.annoyed, 2); return; }
+  c.interrupt(c.pet, 2);
+}
+api.onCursor(p => { cursor.x = p.x; cursor.y = p.y; cursor.inside = p.x >= 0 && p.y >= 0 && p.x <= L.w && p.y <= L.h; });
+api.onLayout(l => { L = l; resize(); });
+api.onSettings(s => { const sizeChanged = s.size !== S.size, langChanged = s.lang !== S.lang; S = s; if (langChanged && card.cat) renderCard(); if (sizeChanged) world.cats.forEach(c => { c.y = c.perched ? c.y : floorY(); }); syncCats(); });
+api.onInit(d => { L = d.layout; S = d.settings; resize(); syncCats(); });
+api.onCmd(m => { if (m.cmd === 'action') doAction(m.cat, m.action); });
+window.addEventListener('keydown', e => { if (e.key === 'Escape') closeCard(); });
+
+function resize() {
+  const dpr = L.dpr || 1; canvas.style.width = L.w + 'px'; canvas.style.height = L.h + 'px';
+  canvas.width = Math.round(L.w * dpr); canvas.height = Math.round(L.h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const c of world.cats) { if (!c.perched) c.y = floorY(); c.x = clamp(c.x, minX(), maxX()); }
+}
+
+// ---------------- main loop ----------------
+let last = performance.now(), prevDirty = [], lastCursor = { x: 0, y: 0 }, stillT = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!ready) return;
+  const allSleep = world.cats.length && world.cats.every(c => c.sleeping) && !world.particles.length && !world.ball && !dragging && !world.laser && !world.feather && !world.treats.length && !card.cat;
+  if (allSleep && now - last < 80) return; // idle: ~12 fps
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  // cursor motion bookkeeping
+  const cm = Math.hypot(cursor.x - lastCursor.x, cursor.y - lastCursor.y); lastCursor = { x: cursor.x, y: cursor.y };
+  if (cm > 3) { cursor.speed = cm / dt; cursor.still = 0; } else { cursor.still += dt; cursor.speed = 0; }
+  // occasionally decide to chase the cursor when it moves near an idle cat
+  if (S.chase !== 'never' && cursor.inside) {
+    for (const c of world.cats) {
+      if (c.prio === 0 && !c.sleeping && cursor.speed > 600 && Math.abs(cursor.y - floorY()) < 260 * c.s && Math.abs(cursor.x - c.x) < 500 * c.s &&
+          Math.random() < (S.chase === 'often' ? 0.02 : 0.004)) c.interrupt(function* () { yield* this.look(); yield* this.chase(rnd(6, 12)); }, 1);
+    }
+  }
+  const xsBefore = world.cats.map(c => c.x);
+  for (const c of world.cats) {
+    c.update(dt);
+    // hovering = purring
+    if (!c.held && !dragging && c.hit(cursor.x, cursor.y) && cursor.still > 0.8 && !c.sleeping) { c.hover += dt; if (c.hover > 1.2 && c.hoverHeart <= 0) { addParticle('heart', c.x + rnd(-10, 10) * c.s, c.y - c.h * 0.85); c.hoverHeart = 1.4; sound(c, 'purr'); } }
+    else c.hover = 0;
+  }
+  // safety net: a walking or running cat always faces the way she is actually moving (never runs backwards)
+  world.cats.forEach((c, i) => {
+    const dx = c.x - xsBefore[i];
+    if (!c.held && Math.abs(dx) > 0.3 && (c.cur.name === 'run' || c.cur.name === 'walk') && sgn(dx) !== c.dir) c.setDir(sgn(dx));
+  });
+  updateBall(dt); updateToys(dt); updateParticles(dt);
+  if (card.cat) { if (!world.cats.includes(card.cat)) closeCard(); else if ((card.t += dt) > 0.4) { card.t = 0; refreshCard(); } }
+  // click-through only when not over a cat
+  if (!dragging && !pending && !cardDrag) setInteractive(overCard(cursor.x, cursor.y) || world.cats.some(c => c.hit(cursor.x, cursor.y)));
+  // paint (dirty-rect clearing keeps a full-screen canvas cheap)
+  for (const r of prevDirty) ctx.clearRect(Math.floor(r.x), Math.floor(r.y), Math.ceil(r.w) + 2, Math.ceil(r.h) + 2);
+  const dirty = [];
+  drawToys(dirty);
+  drawBall(dirty);
+  for (const c of [...world.cats].sort((a, b) => a.y - b.y)) { const r = c.draw(); if (r) dirty.push(r); }
+  drawParticles(dirty);
+  prevDirty = dirty;
+}
+requestAnimationFrame(frame);
+
+// dev/test hook (used by the automated test, harmless otherwise)
+// test hook: render one sound offline and return its samples (used by the automated check only)
+async function renderSound(kind, id = 'carol') {
+  const keep = [AC, master]; const off = new OfflineAudioContext(1, 44100 * 3, 44100);
+  AC = off; master = off.createGain(); master.connect(off.destination); master.gain.value = 1;
+  const cat = world.cats.find(c => c.id === id); lastSound.delete(cat);
+  const realOn = audioOn; let err = null;
+  try { const prev = S.sound; S.sound = 'normal'; sound(cat, kind); S.sound = prev; } catch (e) { err = e; }
+  [AC, master] = keep;
+  const buf = await off.startRendering(); return Array.from(buf.getChannelData(0));
+}
+window.__pets = { renderSound, sound, clipBuf, world, doAction, openCard, closeCard, card, cursor, S: () => S, L: () => L, ready: () => ready, Cat };
+})();

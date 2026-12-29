@@ -1,0 +1,13 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+const on = (ch, cb) => ipcRenderer.on(ch, (_e, data) => cb(data));
+contextBridge.exposeInMainWorld('deskpet', {
+  onInit: cb => on('init', cb),
+  onLayout: cb => on('layout', cb),
+  onCursor: cb => on('cursor', cb),
+  onSettings: cb => on('settings', cb),
+  onCmd: cb => on('cmd', cb),
+  setInteractive: v => ipcRenderer.send('set-interactive', !!v),
+  contextMenu: catId => ipcRenderer.send('context-menu', catId),
+  quit: () => ipcRenderer.send('quit'),
+});

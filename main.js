@@ -1,0 +1,337 @@
+// Carol & Mina - desktop pets. Main process (Windows + macOS).
+// One transparent, click-through, always-on-top window covers the chosen display.
+// The renderer draws the cats on a canvas and only makes the window clickable
+// while the mouse is actually over a cat, so it never gets in your way.
+const { app, BrowserWindow, Tray, Menu, screen, ipcMain, nativeImage, globalShortcut } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+const isMac = process.platform === 'darwin';
+const isWin = process.platform === 'win32';
+
+if (!app.requestSingleInstanceLock()) { app.quit(); }
+app.setAppUserModelId('com.carolandmina.deskpets');
+
+const DEFAULTS = {
+  cats: ['carol', 'mina'],
+  size: 1,
+  chase: 'sometimes', // often | sometimes | never
+  displayId: null,
+  autostart: false,
+  visible: true,
+  battery: true,
+  sound: 'quiet', // off | quiet | normal
+  lang: 'en',     // en | ro
+};
+let settings = { ...DEFAULTS };
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+function loadSettings() {
+  try { settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch (e) { settings = { ...DEFAULTS }; }
+}
+function saveSettings() {
+  try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) { /* ignore */ }
+}
+
+let win = null, tray = null, curDisplay = null, pollTimer = null, topTimer = null;
+let interactive = false;
+const NAMES = { carol: 'Carol', mina: 'Mina' };
+
+// ---------- start at login ----------
+// Packaged app: the normal OS login item. Run from source (npm start / start-mac.command / start-windows.bat):
+// the login item has to launch Electron *with this folder*, otherwise it would open an empty Electron window.
+const LAUNCH_AGENT = () => path.join(app.getPath('home'), 'Library', 'LaunchAgents', 'com.carolandmina.deskpets.plist');
+function setAutostart(on) {
+  try {
+    if (isMac && !app.isPackaged) {
+      const f = LAUNCH_AGENT();
+      if (on) {
+        const esc = v => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.carolandmina.deskpets</string>
+  <key>ProgramArguments</key><array><string>${esc(process.execPath)}</string><string>${esc(app.getAppPath())}</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Interactive</string>
+</dict></plist>
+`;
+        fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, plist);
+      } else if (fs.existsSync(f)) fs.unlinkSync(f);
+      return;
+    }
+    if (isWin) {
+      // a portable .exe runs from a temp copy; register the real file the user double-clicked
+      const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+      const args = app.isPackaged ? [] : [app.getAppPath()];
+      app.setLoginItemSettings({ openAtLogin: !!on, path: exe, args, name: 'Carol and Mina' });
+      return;
+    }
+    app.setLoginItemSettings({ openAtLogin: !!on }); // packaged macOS app
+  } catch (e) { console.error('autostart', e); }
+}
+
+function pickDisplay() {
+  const all = screen.getAllDisplays();
+  return all.find(d => d.id === settings.displayId) || screen.getPrimaryDisplay();
+}
+
+function layoutFor(d) {
+  const b = d.bounds, wa = d.workArea;
+  return {
+    w: b.width, h: b.height,
+    wa: { x: wa.x - b.x, y: wa.y - b.y, w: wa.width, h: wa.height },
+    dpr: d.scaleFactor || 1,
+  };
+}
+
+function createWindow() {
+  curDisplay = pickDisplay();
+  const b = curDisplay.bounds;
+  win = new BrowserWindow({
+    x: b.x, y: b.y, width: b.width, height: b.height,
+    transparent: true, frame: false, hasShadow: false, backgroundColor: '#00000000',
+    resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    skipTaskbar: true, focusable: false, alwaysOnTop: true, show: false, enableLargerThanScreen: true,
+    ...(isMac ? { type: 'panel' } : {}),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, sandbox: true,
+      autoplayPolicy: 'no-user-gesture-required', // so the cats can meow without a click first
+    },
+  });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  if (isMac) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  win.setIgnoreMouseEvents(true, { forward: true });
+  interactive = false;
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.once('ready-to-show', () => { if (settings.visible) win.showInactive(); });
+  win.webContents.on('did-finish-load', () => sendInit());
+  if (process.env.DESKPET_TEST) {
+    win.webContents.on('console-message', (_e, lvl, msg) => console.log('[renderer]', lvl, msg)); // automated smoke test: screenshot the canvas then quit
+    const shots = JSON.parse(process.env.DESKPET_TEST);
+    shots.forEach(([ms, file, js]) => setTimeout(async () => {
+      if (js) await win.webContents.executeJavaScript(js);
+      setTimeout(async () => { const img = await win.webContents.capturePage(); fs.writeFileSync(file, img.toPNG()); }, 150);
+    }, ms));
+    setTimeout(() => app.quit(), shots[shots.length - 1][0] + 1500);
+  }
+  win.on('closed', () => { win = null; });
+}
+
+function sendInit() {
+  if (!win) return;
+  win.webContents.send('init', { layout: layoutFor(curDisplay), settings });
+}
+
+function repositionWindow() {
+  if (!win) return;
+  curDisplay = pickDisplay();
+  win.setBounds(curDisplay.bounds);
+  win.webContents.send('layout', layoutFor(curDisplay));
+}
+
+function startPolling() {
+  let lx = -1, ly = -1;
+  pollTimer = setInterval(() => {
+    if (!win || win.isDestroyed() || !win.isVisible()) return;
+    const p = screen.getCursorScreenPoint();
+    const b = curDisplay.bounds;
+    const x = p.x - b.x, y = p.y - b.y;
+    if (x === lx && y === ly) return;
+    lx = x; ly = y;
+    win.webContents.send('cursor', { x, y });
+  }, 16);
+  // Windows can push other topmost windows (e.g. the taskbar) above us; keep re-asserting.
+  topTimer = setInterval(() => {
+    if (win && !win.isDestroyed() && win.isVisible()) { win.setAlwaysOnTop(true, 'screen-saver'); if (isWin) win.moveTop(); }
+  }, 4000);
+}
+
+// ---------- menus ----------
+function sendCmd(msg) { if (win && !win.isDestroyed()) win.webContents.send('cmd', msg); }
+function applySettings(patch) {
+  settings = { ...settings, ...patch }; saveSettings();
+  if (win && !win.isDestroyed()) win.webContents.send('settings', settings);
+  if ('displayId' in patch) repositionWindow();
+  if ('autostart' in patch) setAutostart(settings.autostart);
+  rebuildTray();
+}
+
+function catActions(id) {
+  const t = id || 'all';
+  return [
+    ...(id ? [{ label: 'Open care card', click: () => sendCmd({ cmd: 'action', cat: t, action: 'card' }) }] : []),
+    { label: 'Pet / give love', click: () => sendCmd({ cmd: 'action', cat: t, action: 'pet' }) },
+    { label: 'Come here (to my cursor)', click: () => sendCmd({ cmd: 'action', cat: t, action: 'callover' }) },
+    { label: 'Follow me around', click: () => sendCmd({ cmd: 'action', cat: t, action: 'follow' }) },
+    { label: 'High five', click: () => sendCmd({ cmd: 'action', cat: t, action: 'highfive' }) },
+    { label: 'Zoomies!', click: () => sendCmd({ cmd: 'action', cat: t, action: 'zoomies' }) },
+    { label: 'Meow!', click: () => sendCmd({ cmd: 'action', cat: t, action: 'meow' }) },
+    { label: 'Play together', submenu: [
+      { label: 'Play-fight', click: () => sendCmd({ cmd: 'action', cat: t, action: 'wrestle' }) },
+      { label: 'Play tag', click: () => sendCmd({ cmd: 'action', cat: t, action: 'tag' }) },
+      { label: 'Groom each other', click: () => sendCmd({ cmd: 'action', cat: t, action: 'groombuddy' }) },
+      { label: 'Cuddle nap', click: () => sendCmd({ cmd: 'action', cat: t, action: 'cuddle' }) },
+    ] },
+    { label: 'Chase my cursor', click: () => sendCmd({ cmd: 'action', cat: t, action: 'chase' }) },
+    { label: 'Jump', click: () => sendCmd({ cmd: 'action', cat: t, action: 'hop' }) },
+    { label: 'Stretch', click: () => sendCmd({ cmd: 'action', cat: t, action: 'stretch' }) },
+    { label: 'Groom / play', click: () => sendCmd({ cmd: 'action', cat: t, action: 'groom' }) },
+    { label: 'Take a nap on the taskbar', click: () => sendCmd({ cmd: 'action', cat: t, action: 'nap' }) },
+    { label: 'Wake up', click: () => sendCmd({ cmd: 'action', cat: t, action: 'wake' }) },
+    { label: 'Come down from here', click: () => sendCmd({ cmd: 'action', cat: t, action: 'comedown' }) },
+  ];
+}
+
+// ---------- menu text in Romanian ----------
+const MENU_RO = {
+  'Open care card': 'Deschide fișa pisicii', 'Pet / give love': 'Mângâie / dă-i iubire', 'Come here (to my cursor)': 'Vino aici (la cursor)',
+  'Follow me around': 'Urmează-mă', 'High five': 'Bate palma', 'Zoomies!': 'Fuga nebună!', 'Meow!': 'Miau!', 'Play together': 'Joacă împreună',
+  'Play-fight': 'Luptă în joacă', 'Play tag': 'De-a prinselea', 'Groom each other': 'Spălat reciproc', 'Cuddle nap': 'Somn îmbrățișate',
+  'Chase my cursor': 'Vânează cursorul', 'Jump': 'Sari', 'Stretch': 'Întinde-te', 'Groom / play': 'Spală-te / joacă-te',
+  'Take a nap on the taskbar': 'Trage un pui de somn', 'Wake up': 'Trezește-te', 'Come down from here': 'Coboară de acolo',
+  'Both cats': 'Ambele pisici', 'Feed': 'Hrănește', 'Dinner bowl': 'Castron cu mâncare', 'Water bowl': 'Castron cu apă', 'Drop a treat': 'Aruncă o recompensă',
+  'Play': 'Joacă', 'Toss a ball': 'Aruncă mingea', 'Toy mouse': 'Șoricel de jucărie', 'Laser dot': 'Punct laser',
+  'Feather wand (follows your cursor)': 'Undiță cu pană (urmează cursorul)', 'Zoomies! (both cats)': 'Fuga nebună! (ambele pisici)',
+  'Put the toys away': 'Strânge jucăriile', 'Cats': 'Pisici', 'Size': 'Mărime', 'Small': 'Mică', 'Normal': 'Normală', 'Large': 'Mare', 'Huge': 'Uriașă',
+  'Cursor chasing': 'Vânătoare de cursor', 'Often': 'Des', 'Sometimes': 'Uneori', 'Never': 'Niciodată',
+  'Sounds (meows & purrs)': 'Sunete (mieunat și tors)', 'Off': 'Oprite', 'Quiet': 'Încet',
+  'Show energy battery': 'Arată bateria de energie', 'Display': 'Ecran', 'Start automatically when I log in': 'Pornește automat la autentificare',
+  'Quit': 'Ieșire',
+};
+function trMenu(items, parent) {
+  if (settings.lang !== 'ro') return items;
+  return items.map(it => {
+    const o = { ...it };
+    if (o.label) {
+      let l = o.label;
+      if (parent === 'Sounds (meows & purrs)' && l === 'Normal') l = 'Normal'; // "Normal" volume, not "normal size"
+      else if (MENU_RO[l]) l = MENU_RO[l];
+      else if (l.startsWith('Care card: ')) l = 'Fișa: ' + l.slice(11);
+      else if (l.startsWith('Display ')) l = 'Ecranul ' + l.slice(8);
+      else if (l.startsWith('Hide cats')) l = 'Ascunde pisicile  (Ctrl/Cmd+Alt+P)';
+      else if (l.startsWith('Show cats')) l = 'Arată pisicile  (Ctrl/Cmd+Alt+P)';
+      o.label = l;
+    }
+    if (Array.isArray(o.submenu)) o.submenu = trMenu(o.submenu, it.label);
+    return o;
+  });
+}
+
+function buildMenu(catId) {
+  const has = c => settings.cats.includes(c);
+  const toggleCat = c => {
+    let cats = has(c) ? settings.cats.filter(x => x !== c) : [...settings.cats, c];
+    if (!cats.length) cats = [c];
+    applySettings({ cats });
+  };
+  const displays = screen.getAllDisplays();
+  const tpl = [];
+  if (catId) {
+    tpl.push({ label: NAMES[catId], enabled: false }, ...catActions(catId), { type: 'separator' });
+    tpl.push({ label: 'Both cats', submenu: catActions(null) }, { type: 'separator' });
+  } else {
+    tpl.push({ label: 'Carol & Mina', enabled: false }, { label: 'Both cats', submenu: catActions(null) }, { type: 'separator' });
+  }
+  const all = action => () => sendCmd({ cmd: 'action', cat: 'all', action });
+  if (!catId) tpl.push(...settings.cats.map(c => ({ label: `Care card: ${NAMES[c]}`, click: () => sendCmd({ cmd: 'action', cat: c, action: 'card' }) })), { type: 'separator' });
+  tpl.push(
+    { label: 'Feed', submenu: [
+      { label: 'Dinner bowl', click: all('dinner') },
+      { label: 'Water bowl', click: all('water') },
+      { label: 'Drop a treat', click: all('treat') },
+    ] },
+    { label: 'Play', submenu: [
+      { label: 'Toss a ball', click: all('ball') },
+      { label: 'Toy mouse', click: all('mouse') },
+      { label: 'Laser dot', click: all('laser') },
+      { label: 'Feather wand (follows your cursor)', click: all('feather') },
+      { label: 'Zoomies! (both cats)', click: all('zoomies') },
+    ] },
+    { label: 'Put the toys away', click: all('removeball') },
+    { type: 'separator' },
+    {
+      label: 'Cats', submenu: [
+        { label: 'Carol', type: 'checkbox', checked: has('carol'), click: () => toggleCat('carol') },
+        { label: 'Mina', type: 'checkbox', checked: has('mina'), click: () => toggleCat('mina') },
+      ],
+    },
+    {
+      label: 'Size', submenu: [['Small', 0.75], ['Normal', 1], ['Large', 1.5], ['Huge', 2]].map(([l, v]) => (
+        { label: l, type: 'radio', checked: settings.size === v, click: () => applySettings({ size: v }) })),
+    },
+    {
+      label: 'Sounds (meows & purrs)', submenu: [['Off', 'off'], ['Quiet', 'quiet'], ['Normal', 'normal']].map(([l, v]) => (
+        { label: l, type: 'radio', checked: (settings.sound || 'quiet') === v, click: () => applySettings({ sound: v }) })),
+    },
+    {
+      label: 'Language / Limbă', submenu: [['English', 'en'], ['Română', 'ro']].map(([l, v]) => (
+        { label: l, type: 'radio', checked: (settings.lang || 'en') === v, click: () => applySettings({ lang: v }) })),
+    },
+    { label: 'Show energy battery', type: 'checkbox', checked: settings.battery !== false, click: m => applySettings({ battery: m.checked }) },
+    {
+      label: 'Cursor chasing', submenu: [['Often', 'often'], ['Sometimes', 'sometimes'], ['Never', 'never']].map(([l, v]) => (
+        { label: l, type: 'radio', checked: settings.chase === v, click: () => applySettings({ chase: v }) })),
+    },
+  );
+  if (displays.length > 1) {
+    tpl.push({
+      label: 'Display', submenu: displays.map((d, i) => ({
+        label: `Display ${i + 1} (${d.bounds.width}x${d.bounds.height})`, type: 'radio',
+        checked: d.id === curDisplay.id, click: () => applySettings({ displayId: d.id }),
+      })),
+    });
+  }
+  tpl.push(
+    { type: 'separator' },
+    { label: 'Start automatically when I log in', type: 'checkbox', checked: !!settings.autostart, click: m => applySettings({ autostart: m.checked }) },
+    { label: settings.visible ? 'Hide cats  (Ctrl/Cmd+Alt+P)' : 'Show cats  (Ctrl/Cmd+Alt+P)', click: toggleVisible },
+    { label: 'Quit', click: () => app.quit() },
+  );
+  return Menu.buildFromTemplate(trMenu(tpl));
+}
+
+function toggleVisible() {
+  if (!win || win.isDestroyed()) return;
+  settings.visible = !settings.visible; saveSettings();
+  if (settings.visible) win.showInactive(); else win.hide();
+  rebuildTray();
+}
+
+function rebuildTray() { if (tray) tray.setContextMenu(buildMenu(null)); }
+
+function createTray() {
+  let img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
+  img = img.resize({ width: isMac ? 18 : 16, height: isMac ? 18 : 16 });
+  tray = new Tray(img);
+  tray.setToolTip('Carol & Mina');
+  rebuildTray();
+  if (isWin) tray.on('click', () => tray.popUpContextMenu());
+}
+
+// ---------- IPC ----------
+ipcMain.on('set-interactive', (_e, on) => {
+  if (!win || win.isDestroyed() || on === interactive) return;
+  interactive = on;
+  if (on) win.setIgnoreMouseEvents(false); else win.setIgnoreMouseEvents(true, { forward: true });
+});
+ipcMain.on('context-menu', (_e, catId) => {
+  if (!win || win.isDestroyed()) return;
+  buildMenu(catId).popup({ window: win });
+});
+ipcMain.on('quit', () => app.quit());
+
+// ---------- lifecycle ----------
+app.whenReady().then(() => {
+  if (isMac && app.dock) app.dock.hide();
+  loadSettings();
+  createWindow();
+  createTray();
+  startPolling();
+  globalShortcut.register('CommandOrControl+Alt+P', toggleVisible);
+  for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, repositionWindow);
+  setAutostart(settings.autostart); // refreshes the path in case the folder was moved
+});
+app.on('second-instance', () => { if (win) { settings.visible = true; win.showInactive(); } });
+app.on('window-all-closed', () => { /* keep running in the tray */ });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); clearInterval(pollTimer); clearInterval(topTimer); });
