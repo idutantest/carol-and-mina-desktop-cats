@@ -269,7 +269,7 @@ function sendSettingsInit(section) {
 }
 function openSettings(section) {
   if (settingsWin && !settingsWin.isDestroyed()) {
-    settingsWin.show(); settingsWin.focus();
+    settingsWin.show(); settingsWin.maximize(); settingsWin.focus();
     if (section) settingsWin.webContents.send('settings-section', section);
     return;
   }
@@ -283,6 +283,7 @@ function openSettings(section) {
       contextIsolation: true, nodeIntegration: false, sandbox: true,
     },
   });
+  settingsWin.maximize(); // Settings always opens maximized
   settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'));
   settingsWin.webContents.on('did-finish-load', () => sendSettingsInit(section));
   settingsWin.on('closed', () => { settingsWin = null; });
