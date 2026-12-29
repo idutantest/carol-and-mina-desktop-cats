@@ -182,3 +182,9 @@ Download from the [Releases page](https://github.com/ionutmariusdutan/carol-and-
   Works best on X11; on Wayland it runs through XWayland, so the cats may not stay above every window
   or follow you across workspaces. If the tray icon does not show, right-click a cat for the menu,
   and use **Ctrl+Alt+P** to hide/show them.
+
+## Code signing policy
+Free code signing provided by [SignPath.io](https://about.signpath.io/),
+certificate by [SignPath Foundation](https://signpath.org/).
+See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for team roles, the build
+and signing process, and the privacy statement.
