@@ -5,6 +5,33 @@ taskbar/Dock edge, chase your cursor, play with a ball and with each other.
 They sit in a transparent, click-through, always-on-top overlay, so they never block your work –
 the window only becomes clickable while your mouse is directly over a cat.
 
+![Carol and Mina on the desktop, with Mina's care card open](docs/preview.png)
+
+**Configurable in English and Română** — switch any time from the menu
+(*Language / Limbă*): menus, care card, status lines and speech bubbles all follow.
+
+## What you can do with them
+
+* **Just let them live there** — they roam, sprint, jump, stretch, groom and nap on the
+  taskbar/Dock edge, get the zoomies, and sometimes sit under your cursor looking up at it.
+* **Pet them** — click a cat for a happy hop and hearts (four quick clicks and she gets
+  annoyed and runs off); hover to make her purr.
+* **Pick them up** — drag a cat by the scruff, perch her on an icon or window edge, or
+  flick her across the screen.
+* **Open the care card** — double-click a cat for her food / water / happy / energy stats
+  (energy is an iPhone-style battery above each cat; sleeping recharges it).
+* **Play** — throw a ball, bring out a toy mouse, a laser dot or a feather wand that
+  follows your cursor, or trigger zoomies for both cats.
+* **Feed them** — put out a dinner bowl or a water fountain, or drop treats; hungry and
+  thirsty cats say so and walk over to eat and drink.
+* **Teach tricks** — jump, high five, follow me, stretch, groom, nap.
+* **Let them play together** — play-fighting, tag, grooming each other and cuddle naps,
+  started by you or by the cats themselves.
+* **Listen** — real cat recordings (meows, mews, trills, purrs, hisses, yowls) with
+  Off / Quiet / Normal volume; each cat has her own voice, panned to her side of the screen.
+* **Make it yours** — cat size, which cats show, cursor-chase frequency, which display
+  they live on, start at login, and hide/show anywhere with **Ctrl+Alt+P** (Cmd+Alt+P on Mac).
+
 ## Run it
 Needs [Node.js](https://nodejs.org) (LTS) once.
 
