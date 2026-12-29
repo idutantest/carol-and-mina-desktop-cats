@@ -127,11 +127,10 @@ try { const saved = JSON.parse(localStorage.getItem(WKEY) || '{}');
 function wizSave() { try { localStorage.setItem(WKEY, JSON.stringify({ step: wiz.step, name: wiz.name, photoNames: wiz.photoNames, traits: wiz.traits, consent: wiz.consent })); } catch (e) {} }
 const wizPct = () => Math.round(((wiz.step - 1) + (wiz.step === 1 ? Math.min(1, wiz.photos.length / 8) : wiz.step === 4 && wiz.slicing ? wiz.slicing / 32 : 0)) / 5 * 100);
 function wizPrompt() {
-  return 'Create a pixel-art sprite sheet of MY cat from the attached photos, using the attached reference sheet ONLY as the style and layout template. ' +
-  'Keep my cat\'s exact colours, markings, eye colour and collar from the photos. ' +
-  'Layout: exactly 32 poses in 4 rows x 8 columns, in reading order as 8 groups of 4 consecutive poses: idle x4, walk x4, run x4, sit x4, sleep x4, jump x4, play x4, stretch x4. ' +
-  'Plain uniform cream background (#f9f3e4), no text, no borders, no shadows, each pose fully inside its cell, same cat size in every pose, feet aligned. ' +
-  'Cute detailed pixel art, same style as the reference.';
+  return 'Create this same high-detail, clear, larger-sprite sheet for my cat. Turn my cat from these reference photos into a cute 2D pixel-art game character that I can use as an animated desktop pet, using the attached Carol/Mina sheet ONLY as the style and layout template. ' +
+  'Preserve my cat\'s distinctive fur, eye colour, nose, facial markings, collar and body proportions. Make it adorable and expressive while keeping it recognizable as my actual cat. ' +
+  'Create a game-ready sprite sheet with exactly 32 poses in 8 rows x 4 columns, like the attached reference: row 1 idle and blinking x4, row 2 walking x4, row 3 running x4, row 4 sitting x4, row 5 sleeping x4, row 6 jumping x4, row 7 playing with its paws x4, row 8 stretching x4. ' +
+  'Plain uniform cream background (#f9f3e4), no text, no labels, no borders, no shadows, each pose fully inside its cell, same cat size in every pose, feet aligned.';
 }
 function wizHtml() {
   const steps = [t('photos'), t('generate'), t('uploadSheet'), t('slicePreview'), t('saveProfile')];
