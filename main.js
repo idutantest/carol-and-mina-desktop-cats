@@ -536,7 +536,7 @@ app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Alt+P', toggleVisible);
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, repositionWindow);
   setAutostart(settings.autostart); // refreshes the path in case the folder was moved
-  setTimeout(checkForUpdates, 3000); // automatic check at startup
+  setTimeout(checkForUpdates, 60 * 1000); // automatic check 1 minute after launch (gentle on slower systems)
   setInterval(checkForUpdates, 6 * 60 * 60 * 1000); // and every 6 hours while running
 });
 app.on('second-instance', () => { if (win) { settings.visible = true; win.showInactive(); } });
