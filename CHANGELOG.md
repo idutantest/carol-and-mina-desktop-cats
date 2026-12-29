@@ -8,6 +8,7 @@
   slicing now works and errors are shown.
 - Fixed: Export profile button now downloads the profile file.
 - Wizard step 2 now says to download both Carol and Mina reference sheets.
+- Wizard simplified: step 1 is just the cat name — photos are attached in Gemini, not uploaded in Settings.
 
 ## 4.0.1
 - Fixed downloading the Carol/Mina reference sheets in the Create your own cat wizard: native Save dialog, file written where you choose, result logged to app.log.

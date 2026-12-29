@@ -27,13 +27,13 @@ const T = {
     battery: 'Show energy battery', autostart: 'Start automatically when I log in', display: 'Display', primary: 'Primary display (auto)',
     phrasePh: 'Your phrase (max 40 chars)', addPhrase: 'Add phrase', clearPhrases: 'Clear phrases', noPhrases: 'No custom phrases yet. Cats will say these in speech bubbles.',
     energy: 'energy', vocal: 'vocal', social: 'social', sizeT: 'size', favToy: 'Favourite toy',
-    createCat: 'Create your own cat', step: 'Step', of: 'of', photos: 'Photos', generate: 'Generate', uploadSheet: 'Upload sheet', slicePreview: 'Slice & preview', saveProfile: 'Save profile',
-    catName: 'Cat name', photosHint: 'Add at least 8 photos of your cat — front and side views work best.', addPhotos: 'Add photos',
+    createCat: 'Create your own cat', step: 'Step', of: 'of', photos: 'Name', generate: 'Generate', uploadSheet: 'Upload sheet', slicePreview: 'Slice & preview', saveProfile: 'Save profile',
+    catName: 'Cat name', photosHint: 'You do not upload photos here. In the next step you will attach at least 8 photos of your cat (front and side, more is welcome) directly in Google Gemini, together with a Carol/Mina reference sheet. Here you only need her name.', addPhotos: 'Add photos',
     genHint: 'Copy the prompt, download the 2 reference sheets for both Carol and Mina, then in Google Gemini (Nano Banana) attach the reference + your photos and paste the prompt.',
     copyPrompt: 'Copy prompt', copied: 'Copied!', dlCarol: 'Download Carol reference', dlMina: 'Download Mina reference', openGemini: 'Open Gemini',
     sheetHint: 'Upload the generated sprite sheet (32 poses).', chooseSheet: 'Choose sheet image', slicing: 'Slicing…', sliced: 'poses sliced', gridFallback: 'grid fallback used',
     traitsHint: 'Personality traits (0.7–1.3)', consent: 'I agree to publish this cat in the public GitHub list . Without consent she stays only on this computer.',
-    saveCat: 'Save my cat', saved: 'Saved! She is on your desktop.', back: 'Back', next: 'Next', startOver: 'Start over', needPhotos: 'Add at least 8 photos to continue.', needSheet: 'Upload and slice a sheet first.', exportProfile: 'Export profile (.json)', importProfile: 'Import profile', imported: 'Profile imported!', importError: 'Invalid profile file (needs 32 sprites).', publish: 'Publish on GitHub', unpublish: 'Withdraw from GitHub', publishing: 'Publishing…', ghSignin: 'Sign in with GitHub', ghCode: 'Enter this code on GitHub:', ghWaiting: 'Waiting for authorization…', ghAs: 'GitHub: @', ghSignout: 'Sign out', prOpen: 'Pull request open — waiting for approval', removalReq: 'Removal requested', viewPr: 'View pull request', needConsent: 'Consent was not given — this cat stays local.', ghError: 'GitHub error: ' },
+    saveCat: 'Save my cat', saved: 'Saved! She is on your desktop.', back: 'Back', next: 'Next', startOver: 'Start over', needName: 'Give your cat a name to continue.', needSheet: 'Upload and slice a sheet first.', exportProfile: 'Export profile (.json)', importProfile: 'Import profile', imported: 'Profile imported!', importError: 'Invalid profile file (needs 32 sprites).', publish: 'Publish on GitHub', unpublish: 'Withdraw from GitHub', publishing: 'Publishing…', ghSignin: 'Sign in with GitHub', ghCode: 'Enter this code on GitHub:', ghWaiting: 'Waiting for authorization…', ghAs: 'GitHub: @', ghSignout: 'Sign out', prOpen: 'Pull request open — waiting for approval', removalReq: 'Removal requested', viewPr: 'View pull request', needConsent: 'Consent was not given — this cat stays local.', ghError: 'GitHub error: ' },
   ro: { title: 'Setări', myCats: 'Pisicile mele', addCat: 'Adaugă o pisică', general: 'General', phrases: 'Fraze proprii',
     enabled: 'Pe ecran', delete: 'Șterge', confirmDelete: 'O scoți pe %s dintre pisicile de pe desktop?', moveUp: 'Mută sus', moveDown: 'Mută jos',
     lastCat: 'Cel puțin o pisică rămâne pe ecran.', maxCats: 'Maximum 12 pisici.', search: 'Caută rase…', name: 'Nume', add: 'Adaugă pisica',
@@ -45,13 +45,13 @@ const T = {
     battery: 'Arată bateria de energie', autostart: 'Pornește automat la autentificare', display: 'Ecran', primary: 'Ecran principal (automat)',
     phrasePh: 'Fraza ta (max 40 de caractere)', addPhrase: 'Adaugă fraza', clearPhrases: 'Șterge frazele', noPhrases: 'Nicio frază proprie încă. Pisicile le vor spune în balonașe.',
     energy: 'energie', vocal: 'vocală', social: 'sociabilă', sizeT: 'mărime', favToy: 'Jucăria preferată',
-    createCat: 'Creează-ți pisica', step: 'Pasul', of: 'din', photos: 'Poze', generate: 'Generare', uploadSheet: 'Încarcă sheet-ul', slicePreview: 'Tăiere și previzualizare', saveProfile: 'Salvează profilul',
-    catName: 'Numele pisicii', photosHint: 'Adaugă cel puțin 8 poze cu pisica ta — din față și din lateral merge cel mai bine.', addPhotos: 'Adaugă poze',
+    createCat: 'Creează-ți pisica', step: 'Pasul', of: 'din', photos: 'Nume', generate: 'Generare', uploadSheet: 'Încarcă sheet-ul', slicePreview: 'Tăiere și previzualizare', saveProfile: 'Salvează profilul',
+    catName: 'Numele pisicii', photosHint: 'Nu încarci poze aici. La pasul următor atașezi cel puțin 8 poze cu pisica ta (față și profil, mai multe sunt binevenite) direct în Google Gemini, împreună cu un sheet de referință Carol/Mina. Aici ai nevoie doar de numele ei.', addPhotos: 'Adaugă poze',
     genHint: 'Copiază promptul, descarcă cele 2 sheet-uri de referință pentru Carol și Mina, apoi în Google Gemini (Nano Banana) atașează referința + pozele tale și lipește promptul.',
     copyPrompt: 'Copiază promptul', copied: 'Copiat!', dlCarol: 'Descarcă referința Carol', dlMina: 'Descarcă referința Mina', openGemini: 'Deschide Gemini',
     sheetHint: 'Încarcă sheet-ul generat (32 de poze).', chooseSheet: 'Alege imaginea sheet', slicing: 'Se taie…', sliced: 'poze tăiate', gridFallback: 's-a folosit grila',
     traitsHint: 'Trăsături de personalitate (0.7–1.3)', consent: 'Sunt de acord ca pisica să fie publicată în lista publică GitHub . Fără acord rămâne doar pe acest calculator.',
-    saveCat: 'Salvează pisica', saved: 'Salvată! E pe desktopul tău.', back: 'Înapoi', next: 'Continuă', startOver: 'Reîncepe', needPhotos: 'Adaugă cel puțin 8 poze ca să continui.', needSheet: 'Încarcă și taie mai întâi un sheet.', exportProfile: 'Exportă profilul (.json)', importProfile: 'Importă profil', imported: 'Profil importat!', importError: 'Fișier de profil invalid (trebuie 32 de sprite-uri).', publish: 'Publică pe GitHub', unpublish: 'Retrage de pe GitHub', publishing: 'Se publică…', ghSignin: 'Autentificare cu GitHub', ghCode: 'Introdu codul acesta pe GitHub:', ghWaiting: 'Aștept autorizarea…', ghAs: 'GitHub: @', ghSignout: 'Deconectare', prOpen: 'Pull request deschis — așteaptă aprobarea', removalReq: 'Retragere cerută', viewPr: 'Vezi pull request-ul', needConsent: 'Consimțământul nu a fost dat — pisica rămâne locală.', ghError: 'Eroare GitHub: ' },
+    saveCat: 'Salvează pisica', saved: 'Salvată! E pe desktopul tău.', back: 'Înapoi', next: 'Continuă', startOver: 'Reîncepe', needName: 'Dă-i pisicii un nume ca să continui.', needSheet: 'Încarcă și taie mai întâi un sheet.', exportProfile: 'Exportă profilul (.json)', importProfile: 'Importă profil', imported: 'Profil importat!', importError: 'Fișier de profil invalid (trebuie 32 de sprite-uri).', publish: 'Publică pe GitHub', unpublish: 'Retrage de pe GitHub', publishing: 'Se publică…', ghSignin: 'Autentificare cu GitHub', ghCode: 'Introdu codul acesta pe GitHub:', ghWaiting: 'Aștept autorizarea…', ghAs: 'GitHub: @', ghSignout: 'Deconectare', prOpen: 'Pull request deschis — așteaptă aprobarea', removalReq: 'Retragere cerută', viewPr: 'Vezi pull request-ul', needConsent: 'Consimțământul nu a fost dat — pisica rămâne locală.', ghError: 'Eroare GitHub: ' },
   es: { title: 'Ajustes', myCats: 'Mis gatas', addCat: 'Añadir una gata', general: 'General', phrases: 'Frases propias',
     enabled: 'En pantalla', delete: 'Eliminar', search: 'Buscar razas…', name: 'Nombre', add: 'Añadir gata',
     size: 'Tamaño', sounds: 'Sonidos', language: 'Idioma', quietHours: 'Horas de silencio', accessories: 'Accesorios',
@@ -127,7 +127,7 @@ try { const saved = JSON.parse(localStorage.getItem(WKEY) || '{}');
     if (saved.traits) wiz.traits = { ...wiz.traits, ...saved.traits }; wiz.consent = !!saved.consent; }
 } catch (e) {}
 function wizSave() { try { localStorage.setItem(WKEY, JSON.stringify({ step: wiz.step, name: wiz.name, photoNames: wiz.photoNames, traits: wiz.traits, consent: wiz.consent })); } catch (e) {} }
-const wizPct = () => Math.round(((wiz.step - 1) + (wiz.step === 1 ? Math.min(1, wiz.photos.length / 8) : wiz.step === 4 && wiz.slicing ? wiz.slicing / 32 : 0)) / 5 * 100);
+const wizPct = () => Math.round(((wiz.step - 1) + (wiz.step === 1 ? (wiz.name.trim() ? 1 : 0) : wiz.step === 4 && wiz.slicing ? wiz.slicing / 32 : 0)) / 5 * 100);
 function wizPrompt() {
   return 'Create this same high-detail, clear, larger-sprite sheet for my cat. Turn my cat from these reference photos into a cute 2D pixel-art game character that I can use as an animated desktop pet, using the attached Carol/Mina sheet ONLY as the style and layout template. ' +
   'Preserve my cat\'s distinctive fur, eye colour, nose, facial markings, collar and body proportions. Make it adorable and expressive while keeping it recognizable as my actual cat. ' +
@@ -139,10 +139,7 @@ function wizHtml() {
   let body = '';
   if (wiz.step === 1) body = `
     <div class="frm"><label>${esc(t('catName'))}</label><input type="text" id="wiz-name" maxlength="16" value="${esc(wiz.name)}"></div>
-    <div class="hint">${esc(t('photosHint'))}</div>
-    <div class="frm"><label>${esc(t('addPhotos'))} (${wiz.photos.length}/8)</label><input type="file" id="wiz-photos" accept="image/*" multiple></div>
-    <div class="wiz-thumbs">${wiz.photos.map(p => `<img src="${p}" alt="">`).join('')}</div>
-    ${wiz.photos.length < 8 && wiz.photoNames.length ? `<div class="hint">${esc(wiz.photoNames.join(', '))}</div>` : ''}`;
+    <div class="hint">${esc(t('photosHint'))}</div>`;
   else if (wiz.step === 2) body = `
     <div class="hint">${esc(t('genHint'))}</div>
     <textarea id="wiz-prompt" rows="6" readonly>${esc(wizPrompt())}</textarea>
@@ -169,7 +166,7 @@ function wizHtml() {
       <input type="range" class="wiz-trait" data-k="${k}" min="0.7" max="1.3" step="0.05" value="${wiz.traits[k]}"></div>`).join('')}
     <label class="wiz-consent"><input type="checkbox" id="wiz-consent" ${wiz.consent ? 'checked' : ''}> ${esc(t('consent'))}</label>
     ${wiz.saved ? `<div class="hint">✅ ${esc(t('saved'))}</div>` : ''}`;
-  const canNext = wiz.step === 1 ? wiz.photos.length >= 8 : wiz.step === 3 ? !!wiz.sprites : wiz.step === 4 ? !!wiz.sprites : true;
+  const canNext = wiz.step === 1 ? !!wiz.name.trim() : wiz.step === 3 ? !!wiz.sprites : wiz.step === 4 ? !!wiz.sprites : true;
   return `<section id="sec-create">
     <h2>🐾 ${esc(t('createCat'))}</h2>
     <div class="wiz-steps">${steps.map((s, i) => `<span class="${i + 1 === wiz.step ? 'on' : i + 1 < wiz.step ? 'done' : ''}">${i + 1}. ${esc(s)}</span>`).join('')}</div>
@@ -182,7 +179,7 @@ function wizHtml() {
         : `<button type="button" class="primary" id="wiz-save" ${wiz.sprites && wiz.name.trim() ? '' : 'disabled'}>${esc(t('saveCat'))}</button>`}
       <button type="button" id="wiz-reset">${esc(t('startOver'))}</button>
     </div>
-    ${wiz.step === 1 && wiz.photos.length < 8 ? `<div class="hint">${esc(t('needPhotos'))}</div>` : ''}
+    ${wiz.step === 1 && !wiz.name.trim() ? `<div class="hint">${esc(t('needName'))}</div>` : ''}
   </section>`;
 }
 function wizSliceFile(file) {
