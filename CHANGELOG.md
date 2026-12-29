@@ -1,0 +1,34 @@
+# Changelog
+
+## 2.0.0
+
+- **Update check** — the app checks GitHub Releases at startup (and from the menu,
+  *Check for updates*); when a newer version exists, the menu shows an
+  "⬆ Update available" item that opens the release page.
+- **Quiet hours** — menu → *Quiet hours*: Off, Night (22:00–08:00) or Work hours
+  (09:00–17:00). During quiet hours the cats mostly sleep, with no sounds and no
+  speech bubbles.
+- **Cardboard box & scratching post** — new toys in the Play tab (and the tray menu):
+  a cat climbs into the box and pokes her head out; the scratching post gets a
+  proper claw workout.
+- **Treat-catching game** — 30 seconds of falling treats, both cats chase them,
+  with a live score HUD and a final score bubble.
+- **Accessories** — menu → *Accessories*: bow, collar with bell, hat, or
+  *Holiday (auto)* (Santa hat in December, witch hat on 31 October, bow otherwise).
+- **Rename your cats & custom phrases** — in the care card's *Me* tab you can rename
+  each cat and add your own speech-bubble lines; they pop up randomly now and then.
+- **Daily journal** — the *Me* tab shows today's zoomies, naps, pets, treats caught,
+  games played and best score (resets each day).
+- **New languages** — Español, Français and Deutsch join English and Română
+  (menus, care card, status lines and speech bubbles).
+- **Linux packages** — `.deb` builds alongside the AppImage, for both x64 and arm64
+  (`npm run dist:linux`, `npm run dist:linux:arm64`).
+- **Windows icon** — `scripts/build-windows.sh` builds the portable `.exe` with the
+  cat-face icon and version metadata embedded (needs Wine when building on Linux).
+
+## 1.7.0
+
+- First public release: Carol and Mina, two pixel-art desktop cats for Windows,
+  macOS and Linux (Electron) — they roam, play, nap on the taskbar/Dock, meow and
+  purr, with a care card (food / water / happy / energy), toys, tricks, real cat
+  recordings, English/Română and optional start at login.

@@ -1,52 +1,74 @@
 {
-    "author": "Ionut-Marius Dutan",
-    "build": {
-        "appId": "com.carolandmina.deskpets",
-        "files": [
-            "main.js",
-            "preload.js",
-            "renderer/**",
-            "assets/**",
-            "package.json"
-        ],
-        "linux": {
-            "category": "Utility",
-            "icon": "build/icon.png",
-            "synopsis": "Two pixel-art cats that live on your desktop",
-            "target": [
-                "AppImage"
-            ]
-        },
-        "mac": {
-            "category": "public.app-category.entertainment",
-            "extendInfo": {
-                "LSUIElement": true
-            },
-            "icon": "build/icon.png"
-        },
-        "productName": "Carol and Mina",
-        "win": {
-            "icon": "build/icon.png",
-            "target": [
-                "portable"
-            ]
-        }
+  "author": "Ionut-Marius Dutan",
+  "build": {
+    "appId": "com.carolandmina.deskpets",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**",
+      "assets/**",
+      "package.json"
+    ],
+    "linux": {
+      "category": "Utility",
+      "icon": "build/icon.png",
+      "synopsis": "Two pixel-art cats that live on your desktop",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "maintainer": "Ionut-Marius Dutan <dutanionut@gmail.com>"
     },
-    "description": "Carol and Mina, two pixel-art cats that live on your desktop (Windows, macOS and Linux).",
-    "devDependencies": {
-        "electron": "^45.8.2",
-        "electron-builder": "^26.18.0"
+    "mac": {
+      "category": "public.app-category.entertainment",
+      "extendInfo": {
+        "LSUIElement": true
+      },
+      "icon": "build/icon.png"
     },
-    "license": "MIT",
-    "main": "main.js",
-    "name": "carol-and-mina-desktop-pets",
-    "private": true,
     "productName": "Carol and Mina",
-    "scripts": {
-        "dist:linux": "electron-builder --linux AppImage",
-        "dist:mac": "electron-builder --mac dmg zip",
-        "dist:win": "electron-builder --win portable",
-        "start": "electron ."
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "portable"
+      ]
     },
-    "version": "1.7.0"
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0"
+      ]
+    }
+  },
+  "description": "Carol and Mina, two pixel-art cats that live on your desktop (Windows, macOS and Linux).",
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "license": "MIT",
+  "main": "main.js",
+  "name": "carol-and-mina-desktop-pets",
+  "private": true,
+  "productName": "Carol and Mina",
+  "version": "2.0.0",
+  "scripts": {
+    "dist:linux": "electron-builder --linux AppImage deb --x64",
+    "dist:mac": "electron-builder --mac dmg zip",
+    "dist:win": "electron-builder --win portable",
+    "start": "electron .",
+    "dist:linux:arm64": "electron-builder --linux AppImage deb --arm64",
+    "dist:win:icon": "bash scripts/build-windows.sh"
+  },
+  "homepage": "https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats.git"
+  }
 }

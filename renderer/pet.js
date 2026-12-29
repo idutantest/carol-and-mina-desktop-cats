@@ -4,14 +4,14 @@
 (() => {
 'use strict';
 const api = window.deskpet || {
-  onInit() {}, onLayout() {}, onCursor() {}, onSettings() {}, onCmd() {}, setInteractive() {}, contextMenu() {}, quit() {},
+  onInit() {}, onLayout() {}, onCursor() {}, onSettings() {}, onCmd() {}, setInteractive() {}, contextMenu() {}, quit() {}, setSettings() {}, setFocusable() {},
 };
 const META = window.PET_META;
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 
 let L = { w: innerWidth, h: innerHeight, wa: { x: 0, y: 0, w: innerWidth, h: innerHeight }, dpr: 1 };
-let S = { cats: ['carol', 'mina'], size: 1, chase: 'sometimes', battery: true, sound: 'quiet', lang: 'en' };
+let S = { cats: ['carol', 'mina'], size: 1, chase: 'sometimes', battery: true, sound: 'quiet', lang: 'en', quiet: 'off', accessory: 'none', names: { carol: 'Carol', mina: 'Mina' }, phrases: [] };
 const cursor = { x: -9999, y: -9999, px: -9999, py: -9999, speed: 0, still: 0, inside: false };
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -38,12 +38,28 @@ for (const cat of Object.keys(META)) {
 }
 
 // ---------------- world ----------------
-const world = { cats: [], ball: null, particles: [], bowl: null, treats: [], laser: null, feather: null, water: null };
-const id2name = id => ({ carol: 'Carol', mina: 'Mina' })[id] || id;
+const world = { cats: [], ball: null, particles: [], bowl: null, treats: [], laser: null, feather: null, water: null, box: null, scratch: null, game: null };
+const id2name = id => (S.names && S.names[id]) || ({ carol: 'Carol', mina: 'Mina' })[id] || id;
 const floorY = () => L.wa.y + L.wa.h;
 const minX = () => L.wa.x + 30 * S.size;
 const maxX = () => L.wa.x + L.wa.w - 30 * S.size;
 const G = 2200; // px/s^2 (scaled by size below)
+// quiet hours: night 22:00-08:00, work 09:00-17:00 (local time)
+function quietNow() {
+  const h = new Date().getHours();
+  if (S.quiet === 'night') return h >= 22 || h < 8;
+  if (S.quiet === 'work') return h >= 9 && h < 17;
+  return false;
+}
+// which accessory is actually drawn ('holiday' resolves by date)
+function accessoryNow() {
+  const a = S.accessory || 'none';
+  if (a !== 'holiday') return a;
+  const d = new Date(), m = d.getMonth(), day = d.getDate();
+  if (m === 11) return 'santa';                 // December: Santa hat
+  if (m === 9 && day === 31) return 'witch';    // 31 Oct: witch hat
+  return 'bow';
+}
 
 // pixel art bits
 const HEART = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
@@ -84,15 +100,114 @@ const RO = {
   'Jump': 'Sari', 'High five': 'Bate palma', 'Follow me': 'Urmează-mă', 'Stretch': 'Întinde-te', 'Groom': 'Spală-te', 'Nap (recharge ⚡)': 'Somn (reîncarcă ⚡)',
   'Groom each other': 'Spălat reciproc', 'Cuddle nap together': 'Somn îmbrățișate', 'Meow!': 'Miau!', 'Purr': 'Toarce', 'Chirp / trill': 'Ciripit / tril', 'Yowl': 'Urlet',
   'Close': 'Închide',
+  'Cardboard box': 'Cutie de carton', 'Scratching post': 'Stâlp de zgâriat', 'Treat game (30s)': 'Joc delicii (30s)',
+  'in the box': 'în cutie', 'scratching': 'își ascute ghearele', 'playing the treat game': 'joacă jocul deliciilor',
+  'quiet hours': 'ore de liniște', 'Today': 'Azi', 'zoomies': 'fugi nebune', 'naps': 'somnuri', 'pets': 'mângâieri',
+  'treats caught': 'delicii prinse', 'games': 'jocuri', 'best score': 'scor maxim',
+  'Name': 'Nume', 'Save name': 'Salvează numele', 'Your phrase': 'Fraza ta', 'Add phrase': 'Adaugă fraza', 'Clear phrases': 'Șterge frazele',
+  'Favourite toy': 'Jucăria preferată', 'Living on your desktop for': 'Locuiește pe desktopul tău de', 'day': 'zi', 'days': 'zile',
+  'Score': 'Scor',
 };
 const RO_PAT = [
   [/^getting groomed by (.+)$/, 'e spălată de $1'], [/^grooming (.+)$/, 'o spală pe $1'], [/^play-fighting with (.+)$/, 'se luptă în joacă cu $1'],
   [/^playing tag with (.+)$/, 'se joacă de-a prinselea cu $1'], [/^snuggling up to (.+)$/, 'se cuibărește lângă $1'], [/^visiting (.+)$/, 'o vizitează pe $1'],
 ];
+const ES = {
+  'wheee, put me down!': '¡bájame!', 'sleeping... zzz': 'durmiendo... zzz', 'is hungry': 'tiene hambre', 'is thirsty': 'tiene sed',
+  'is sleepy': 'tiene sueño', 'wants attention': 'quiere atención', 'enjoying the view': 'disfrutando la vista', 'purring': 'ronroneando',
+  'chilling': 'relajándose', 'thinking about fish': 'pensando en peces', 'watching you work': 'mirándote trabajar', 'wagging her tail': 'moviendo la cola',
+  'going for the treat': 'a por el premio', 'has the zoomies!': '¡tiene el correteo!', 'high five!': '¡choca la pata!', 'is a bit annoyed': 'está molesta',
+  'loves you': 'te quiere', 'nom nom': 'ñam ñam', 'playing with the ball': 'jugando con la pelota', 'running around': 'corriendo por ahí',
+  'following you': 'siguiéndote', 'watching your cursor': 'mirando tu cursor', 'hunting your cursor': 'cazando tu cursor', 'after the feather': 'tras la pluma',
+  'hunting the toy mouse': 'cazando el ratón', 'hunting the red dot': 'cazando el punto rojo', 'grooming': 'acicalándose',
+  'going for a drink': 'a beber agua', 'running to dinner': 'corriendo a cenar', 'lapping water': 'bebiendo agua', 'munching': 'comiendo',
+  'in the box': 'en la caja', 'scratching': 'rascándose las uñas', 'playing the treat game': 'jugando a los premios', 'quiet hours': 'horas de silencio',
+  'tag!': '¡pillada!', 'got you!': '¡te pillé!', 'gotcha!': '¡ya!', "tag! you're it!": '¡tú la llevas!', 'slurp': 'glup',
+  'water!': '¡agua!', 'dinner!': '¡a cenar!', 'hey!': '¡oye!', 'ENOUGH': 'BASTA', 'pet me?': '¿me acaricias?', 'feed me!': '¡dame de comer!',
+  'mew? (food)': 'miau? (comida)', 'mew? (water)': 'miau? (agua)', 'thirsty...': 'tengo sed...', 'MRRROW! (food!)': '¡MRRRIAU! (¡comida!)',
+  'too sleepy...': 'mucho sueño...', '*yawn*': '*bostezo*', 'zzz later?': '¿zzz luego?', 'en garde!': '¡en guardia!',
+  'meow': 'miau', 'meow!': '¡miau!', 'MEOW': 'MIAU', 'meow...': 'miau...', 'mew': 'miau', 'mew!': '¡miau!', 'nyoom': '¡fiuuu!', 'zoom!': '¡fiu!',
+  'Play': 'Jugar', 'Food': 'Comida', 'Tricks': 'Trucos', 'Me': 'Yo', 'food': 'comida', 'water': 'agua', 'happy': 'felicidad', 'energy': 'energía',
+  'Throw ball': 'Lanzar pelota', 'Toy mouse': 'Ratón', 'Laser dot': 'Punto láser', 'Feather wand': 'Varita de plumas', 'Zoomies!': '¡Correteo!',
+  'Play-fight': 'Lucha juguetona', 'Play tag': 'Pilla-pilla', 'Put toys away': 'Guardar juguetes',
+  'Cardboard box': 'Caja de cartón', 'Scratching post': 'Rascador', 'Treat game (30s)': 'Juego premios (30s)',
+  'Dinner': 'Cena', 'Water': 'Agua', 'Treat for her': 'Premio para ella', 'Treat (drop at cursor)': 'Premio (en el cursor)',
+  'Jump': 'Salta', 'High five': 'Choca la pata', 'Follow me': 'Sígueme', 'Stretch': 'Estírate', 'Groom': 'Acicálate', 'Nap (recharge ⚡)': 'Siesta (recarga ⚡)',
+  'Groom each other': 'Acicalarse', 'Cuddle nap together': 'Siesta abrazadas', 'Meow!': '¡Miau!', 'Purr': 'Ronronea', 'Chirp / trill': 'Trino', 'Yowl': 'Aullido',
+  'Close': 'Cerrar', 'Today': 'Hoy', 'zoomies': 'correos', 'naps': 'siestas', 'pets': 'caricias', 'treats caught': 'premios cazados',
+  'games': 'juegos', 'best score': 'mejor puntuación', 'Name': 'Nombre', 'Save name': 'Guardar nombre', 'Your phrase': 'Tu frase',
+  'Add phrase': 'Añadir frase', 'Clear phrases': 'Borrar frases', 'Favourite toy': 'Juguete favorito',
+  'Living on your desktop for': 'Viviendo en tu escritorio desde hace', 'day': 'día', 'days': 'días', 'Score': 'Puntuación',
+};
+const FR = {
+  'wheee, put me down!': 'pose-moi !', 'sleeping... zzz': 'elle dort... zzz', 'is hungry': 'elle a faim', 'is thirsty': 'elle a soif',
+  'is sleepy': 'elle a sommeil', 'wants attention': "veut de l'attention", 'enjoying the view': 'admire la vue', 'purring': 'elle ronronne',
+  'chilling': 'elle se détend', 'thinking about fish': 'pense aux poissons', 'watching you work': 'te regarde travailler', 'wagging her tail': 'remue la queue',
+  'going for the treat': 'vers la friandise', 'has the zoomies!': 'course folle !', 'high five!': 'tape-m’en cinq !', 'is a bit annoyed': 'un peu agacée',
+  'loves you': "elle t'aime", 'nom nom': 'miam miam', 'playing with the ball': 'joue avec la balle', 'running around': 'court partout',
+  'following you': 'elle te suit', 'watching your cursor': 'regarde ton curseur', 'hunting your cursor': 'chasse ton curseur', 'after the feather': 'après la plume',
+  'hunting the toy mouse': 'chasse la souris', 'hunting the red dot': 'chasse le point rouge', 'grooming': 'elle se toilette',
+  'going for a drink': 'va boire', 'running to dinner': 'court dîner', 'lapping water': "boit de l'eau", 'munching': 'elle mange',
+  'in the box': 'dans le carton', 'scratching': 'elle fait ses griffes', 'playing the treat game': 'jeu des friandises', 'quiet hours': 'heures calmes',
+  'tag!': 'touchée !', 'got you!': 'je t’ai eue !', 'gotcha!': 'ça y est !', "tag! you're it!": "à toi !", 'slurp': 'lap-lap',
+  'water!': "de l'eau !", 'dinner!': 'à table !', 'hey!': 'hé !', 'ENOUGH': 'ASSEZ', 'pet me?': 'une caresse ?', 'feed me!': 'nourris-moi !',
+  'mew? (food)': 'miaou ? (nourriture)', 'mew? (water)': 'miaou ? (eau)', 'thirsty...': "j'ai soif...", 'MRRROW! (food!)': 'MRRRIAOU ! (à manger !)',
+  'too sleepy...': 'trop sommeil...', '*yawn*': '*bâillement*', 'zzz later?': 'zzz plus tard ?', 'en garde!': 'en garde !',
+  'meow': 'miaou', 'meow!': 'miaou !', 'MEOW': 'MIAOU', 'meow...': 'miaou...', 'mew': 'miou', 'mew!': 'miou !', 'nyoom': 'fiooou', 'zoom!': 'fioou !',
+  'Play': 'Jouer', 'Food': 'Nourriture', 'Tricks': 'Tours', 'Me': 'Moi', 'food': 'nourriture', 'water': 'eau', 'happy': 'bonheur', 'energy': 'énergie',
+  'Throw ball': 'Lancer la balle', 'Toy mouse': 'Souris', 'Laser dot': 'Point laser', 'Feather wand': 'Baguette à plumes', 'Zoomies!': 'Course folle !',
+  'Play-fight': 'Bagarre pour rire', 'Play tag': 'Chat perché', 'Put toys away': 'Ranger les jouets',
+  'Cardboard box': 'Carton', 'Scratching post': 'Griffoir', 'Treat game (30s)': 'Jeu friandises (30s)',
+  'Dinner': 'Dîner', 'Water': 'Eau', 'Treat for her': 'Friandise pour elle', 'Treat (drop at cursor)': 'Friandise (au curseur)',
+  'Jump': 'Saute', 'High five': 'Tape-m’en cinq', 'Follow me': 'Suis-moi', 'Stretch': 'Étire-toi', 'Groom': 'Toilette', 'Nap (recharge ⚡)': 'Sieste (recharge ⚡)',
+  'Groom each other': 'Toilette mutuelle', 'Cuddle nap together': 'Sieste câlin', 'Meow!': 'Miaou !', 'Purr': 'Ronronne', 'Chirp / trill': 'Trille', 'Yowl': 'Miaulement',
+  'Close': 'Fermer', 'Today': "Aujourd'hui", 'zoomies': 'courses folles', 'naps': 'siestes', 'pets': 'caresses', 'treats caught': 'friandises attrapées',
+  'games': 'jeux', 'best score': 'meilleur score', 'Name': 'Nom', 'Save name': 'Enregistrer le nom', 'Your phrase': 'Ta phrase',
+  'Add phrase': 'Ajouter la phrase', 'Clear phrases': 'Effacer les phrases', 'Favourite toy': 'Jouet préféré',
+  'Living on your desktop for': 'Sur ton bureau depuis', 'day': 'jour', 'days': 'jours', 'Score': 'Score',
+};
+const DE = {
+  'wheee, put me down!': 'lass mich runter!', 'sleeping... zzz': 'schläft... zzz', 'is hungry': 'hat Hunger', 'is thirsty': 'hat Durst',
+  'is sleepy': 'ist müde', 'wants attention': 'will Aufmerksamkeit', 'enjoying the view': 'genießt die Aussicht', 'purring': 'schnurrt',
+  'chilling': 'entspannt sich', 'thinking about fish': 'denkt an Fisch', 'watching you work': 'schaut dir beim Arbeiten zu', 'wagging her tail': 'wedelt mit dem Schwanz',
+  'going for the treat': 'auf dem Weg zum Leckerli', 'has the zoomies!': 'hat die Zoomies!', 'high five!': 'High five!', 'is a bit annoyed': 'ist etwas genervt',
+  'loves you': 'liebt dich', 'nom nom': 'mampf mampf', 'playing with the ball': 'spielt mit dem Ball', 'running around': 'rennt herum',
+  'following you': 'folgt dir', 'watching your cursor': 'beobachtet deinen Cursor', 'hunting your cursor': 'jagt deinen Cursor', 'after the feather': 'hinter der Feder her',
+  'hunting the toy mouse': 'jagt die Spielmaus', 'hunting the red dot': 'jagt den roten Punkt', 'grooming': 'putzt sich',
+  'going for a drink': 'geht trinken', 'running to dinner': 'rennt zum Essen', 'lapping water': 'trinkt Wasser', 'munching': 'frisst',
+  'in the box': 'im Karton', 'scratching': 'wetzt die Krallen', 'playing the treat game': 'spielt das Leckerli-Spiel', 'quiet hours': 'Ruhezeiten',
+  'tag!': 'gefangen!', 'got you!': 'hab dich!', 'gotcha!': 'erwischt!', "tag! you're it!": 'du bist dran!', 'slurp': 'schlürf',
+  'water!': 'Wasser!', 'dinner!': 'Essen!', 'hey!': 'hey!', 'ENOUGH': 'GENUG', 'pet me?': 'streicheln?', 'feed me!': 'fütter mich!',
+  'mew? (food)': 'miau? (Futter)', 'mew? (water)': 'miau? (Wasser)', 'thirsty...': 'Durst...', 'MRRROW! (food!)': 'MRRRIAU! (Futter!)',
+  'too sleepy...': 'zu müde...', '*yawn*': '*gähn*', 'zzz later?': 'zzz später?', 'en garde!': 'en garde!',
+  'meow': 'miau', 'meow!': 'miau!', 'MEOW': 'MIAU', 'meow...': 'miau...', 'mew': 'miau', 'mew!': 'miau!', 'nyoom': 'wusch', 'zoom!': 'wusch!',
+  'Play': 'Spielen', 'Food': 'Futter', 'Tricks': 'Tricks', 'Me': 'Ich', 'food': 'Futter', 'water': 'Wasser', 'happy': 'Glück', 'energy': 'Energie',
+  'Throw ball': 'Ball werfen', 'Toy mouse': 'Spielmaus', 'Laser dot': 'Laserpunkt', 'Feather wand': 'Federwedel', 'Zoomies!': 'Zoomies!',
+  'Play-fight': 'Spielkampf', 'Play tag': 'Fangen', 'Put toys away': 'Spielzeug wegräumen',
+  'Cardboard box': 'Pappkarton', 'Scratching post': 'Kratzbaum', 'Treat game (30s)': 'Leckerli-Spiel (30s)',
+  'Dinner': 'Essen', 'Water': 'Wasser', 'Treat for her': 'Leckerli für sie', 'Treat (drop at cursor)': 'Leckerli (am Cursor)',
+  'Jump': 'Spring', 'High five': 'High five', 'Follow me': 'Folge mir', 'Stretch': 'Streck dich', 'Groom': 'Putzen', 'Nap (recharge ⚡)': 'Schlaf (aufladen ⚡)',
+  'Groom each other': 'Gegenseitig putzen', 'Cuddle nap together': 'Kuschelschlaf', 'Meow!': 'Miau!', 'Purr': 'Schnurren', 'Chirp / trill': 'Zwitschern', 'Yowl': 'Jaulen',
+  'Close': 'Schließen', 'Today': 'Heute', 'zoomies': 'Zoomies', 'naps': 'Nickerchen', 'pets': 'Streicheleinheiten', 'treats caught': 'Leckerlis gefangen',
+  'games': 'Spiele', 'best score': 'Bestleistung', 'Name': 'Name', 'Save name': 'Name speichern', 'Your phrase': 'Dein Spruch',
+  'Add phrase': 'Spruch hinzufügen', 'Clear phrases': 'Sprüche löschen', 'Favourite toy': 'Lieblingsspielzeug',
+  'Living on your desktop for': 'Lebt auf deinem Desktop seit', 'day': 'Tag', 'days': 'Tagen', 'Score': 'Punkte',
+};
+const I18N = { ro: RO, es: ES, fr: FR, de: DE };
+const I18N_PAT = {
+  ro: RO_PAT,
+  es: [[/^getting groomed by (.+)$/, '$1 la acicala'], [/^grooming (.+)$/, 'acicalando a $1'], [/^play-fighting with (.+)$/, 'luchando con $1'],
+    [/^playing tag with (.+)$/, 'pilla-pilla con $1'], [/^snuggling up to (.+)$/, 'acurrucándose con $1'], [/^visiting (.+)$/, 'visitando a $1']],
+  fr: [[/^getting groomed by (.+)$/, '$1 la toilette'], [/^grooming (.+)$/, 'toilette $1'], [/^play-fighting with (.+)$/, 'bagarre avec $1'],
+    [/^playing tag with (.+)$/, 'chat perché avec $1'], [/^snuggling up to (.+)$/, 'se blottit contre $1'], [/^visiting (.+)$/, 'rend visite à $1']],
+  de: [[/^getting groomed by (.+)$/, 'wird von $1 geputzt'], [/^grooming (.+)$/, 'putzt $1'], [/^play-fighting with (.+)$/, 'Spielkampf mit $1'],
+    [/^playing tag with (.+)$/, 'Fangen mit $1'], [/^snuggling up to (.+)$/, 'kuschelt sich an $1'], [/^visiting (.+)$/, 'besucht $1']],
+};
 function tr(t) {
-  if (S.lang !== 'ro' || !t) return t;
-  if (RO[t]) return RO[t];
-  for (const [re, out] of RO_PAT) if (re.test(t)) return t.replace(re, out);
+  const dict = I18N[S.lang];
+  if (!dict || !t) return t;
+  if (dict[t]) return dict[t];
+  for (const [re, out] of I18N_PAT[S.lang] || []) if (re.test(t)) return t.replace(re, out);
   return t;
 }
 
@@ -112,6 +227,16 @@ function saveStore(force) {
   saveT = performance.now();
   try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* ignore */ }
 }
+// ---------------- daily journal (localStorage, resets each day) ----------------
+const JOURNAL_KEY = 'deskpet-journal-v1';
+const todayKey = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+let journal = { day: todayKey(), zoomies: 0, naps: 0, pets: 0, treats: 0, games: 0, best: 0 };
+try { const j = JSON.parse(localStorage.getItem(JOURNAL_KEY) || 'null'); if (j && j.day === todayKey()) journal = { ...journal, ...j }; } catch (e) { /* ignore */ }
+function journalBump(k, v = 1) {
+  if (journal.day !== todayKey()) journal = { day: todayKey(), zoomies: 0, naps: 0, pets: 0, treats: 0, games: 0, best: 0 };
+  journal[k] = (journal[k] || 0) + v;
+  try { localStorage.setItem(JOURNAL_KEY, JSON.stringify(journal)); } catch (e) { /* ignore */ }
+}
 const FAV = { carol: 'the laser dot', mina: 'the feather wand' };
 const FAV_RO = { carol: 'punctul laser', mina: 'undița cu pană' };
 const BIO_RO = {
@@ -121,6 +246,18 @@ const BIO_RO = {
 const BIO = {
   carol: 'Fluffy tabby, red collar. Professional napper, part-time zoomies champion.',
   mina: 'Golden floof, pink collar. Will follow your cursor anywhere for a treat.',
+};
+const BIO_I18N = {
+  ro: BIO_RO,
+  es: { carol: 'Atigrada esponjosa, collar rojo. Dormilona profesional, campeona del correteo.', mina: 'Pelaje dorado, collar rosa. Seguirá tu cursor a cualquier parte por un premio.' },
+  fr: { carol: 'Tigrée duveteuse, collier rouge. Dormeuse professionnelle, championne de la course folle.', mina: 'Pelage doré, collier rose. Suivra ton curseur partout pour une friandise.' },
+  de: { carol: 'Flauschige Tigerkatze, rotes Halsband. Profi-Schläferin, Zoomies-Championin.', mina: 'Goldenes Fell, rosa Halsband. Folgt deinem Cursor überallhin für ein Leckerli.' },
+};
+const FAV_I18N = {
+  ro: FAV_RO,
+  es: { carol: 'el punto láser', mina: 'la varita de plumas' },
+  fr: { carol: 'le point laser', mina: 'la baguette à plumes' },
+  de: { carol: 'der Laserpunkt', mina: 'der Federwedel' },
 };
 
 // ---------------- Cat ----------------
@@ -166,6 +303,7 @@ class Cat {
       else if (st.food < 25) say(this, pick(['mew? (food)', 'feed me!', 'meow...']));
       else if (st.water < 25) say(this, pick(['mew? (water)', 'thirsty...']));
       else if (st.happy < 30) say(this, pick(['mrrp?', 'pet me?', 'meow!']));
+      else if (S.phrases && S.phrases.length && Math.random() < 0.25) say(this, pick(S.phrases)); // the user's own lines
       else if (Math.random() < 0.3) say(this, pick(['meow', 'mew', 'mrrp?', 'meow!']));
     }
     saveStore();
@@ -314,6 +452,7 @@ class Cat {
     yield* this.comeDown();
   }
   *sleepOn(sec) {
+    journalBump('naps');
     this.sleeping = true;
     this.setAnim('idle', [1], 1, true); yield* this.wait(1.4); // eyes droop
     this.setAnim('sleep', [0, 1, 2, 3, 4, 3, 2, 1], 2, true);
@@ -327,7 +466,7 @@ class Cat {
     yield* this.stretch();
   }
   *pet() { // happy reaction
-    this.act = 'loves you'; this.bump('happy', 8); this.st.pets++; sound(this, Math.random() < 0.6 ? 'purr' : 'mrrp');
+    this.act = 'loves you'; this.bump('happy', 8); this.st.pets++; journalBump('pets'); sound(this, Math.random() < 0.6 ? 'purr' : 'mrrp');
     for (let i = 0; i < 3; i++) addParticle('heart', this.x + rnd(-20, 20) * this.s, this.y - this.h * 0.8);
     yield* this.jumpTo(this.x, this.y, 26, { crouch: 0.12 });
     yield* this.playOnce('play', [0, 1, 2, 3, 2, 3, 4, 3], 5);
@@ -413,6 +552,42 @@ class Cat {
     } else { yield* this.groom(); }
   }
 
+  // ---- cardboard box & scratching post ----
+  *useBox(box) {
+    this.act = 'in the box';
+    yield* this.runTo(clamp(box.x, minX(), maxX()), 300); yield* this.stopRun();
+    if (world.box !== box) return;
+    this.x = box.x; this.setDir(1); box.cat = this;
+    say(this, pick(['prrr', 'mrrp?']));
+    let t = 0;
+    while (world.box === box && performance.now() < box.until && t < 25) {
+      this.setAnim('sit', [0, 1, 2, 3], 1.4, true); // head poking out, looking around
+      yield; t += this.dt;
+      if (Math.random() < 0.004) addParticle('heart', this.x + rnd(-14, 14) * this.s, this.y - this.h * 0.75);
+    }
+    if (box.cat === this) box.cat = null;
+    if (world.box === box) world.box = null;
+    this.bump('happy', 8);
+    yield* this.jumpTo(clamp(this.x + rnd(-90, 90) * this.s, minX(), maxX()), floorY(), 45, { crouch: 0.1 });
+    yield* this.groom();
+  }
+  *useScratch(post) {
+    this.act = 'scratching';
+    const side = this.x < post.x ? -1 : 1;
+    yield* this.runTo(clamp(post.x + side * 52 * this.s, minX(), maxX()), 300); yield* this.stopRun();
+    if (world.scratch !== post) return;
+    this.setDir(-side);
+    let t = 0;
+    while (world.scratch === post && performance.now() < post.until && t < 18) {
+      yield* this.playOnce('stretch', [1, 2, 3, 4, 3, 2], 5); // paws up the post
+      yield* this.playOnce('play', [1, 2, 3, 2], 7);
+      t += 2.2;
+      if (Math.random() < 0.6) spawnDust(post.x, floorY() - 30 * this.s, this.s * 0.7);
+    }
+    if (world.scratch === post) world.scratch = null;
+    this.bump('happy', 6);
+    yield* this.groom();
+  }
   // ---- new behaviours: roaming, zoomies, cursor watching, toys, food ----
   *tooTired() { // with an empty battery she just wants to sleep it off
     if (this.st.energy >= 12) return false;
@@ -428,7 +603,7 @@ class Cat {
   }
   *zoomies(sec = rnd(6, 11), leader = null) {
     if (yield* this.tooTired()) return;
-    this.act = 'has the zoomies!';
+    this.act = 'has the zoomies!'; if (!leader) journalBump('zoomies');
     let t0 = performance.now();
     if (!leader && Math.random() < 0.5) say(this, pick(['!!!', 'nyoom', 'zoom!']));
     while ((performance.now() - t0) / 1000 < sec) {
@@ -519,7 +694,8 @@ class Cat {
     tr.by = this; this.setDir(sgn(tr.x - this.x) || this.dir); this.act = 'nom nom';
     yield* this.playOnce('stretch', [1, 2, 1, 2], 5);
     world.treats = world.treats.filter(x => x !== tr);
-    this.bump('food', 12); this.bump('happy', 8); this.st.treats++;
+    this.bump('food', 12); this.bump('happy', 8); this.st.treats++; journalBump('treats');
+    if (tr.game && world.game) world.game.score++;
     for (let i = 0; i < 2; i++) addParticle('heart', this.x + rnd(-15, 15) * this.s, this.y - this.h * 0.8);
     yield* this.playOnce('idle', [1, 2, 3, 4, 0], 6);
   }
@@ -676,6 +852,11 @@ class Cat {
       drink: world.water && world.water.food > 0 && st.water < 85 ? 70 : 0,
     };
     if (!cursor.inside) w.chase = 0;
+    if (quietNow()) { // quiet hours: mostly sleep, no zoomies/chasing/social games
+      for (const k in w) w[k] = 0;
+      w.sleep = 90; w.idle = 6; w.groom = 2; w.eat = bowl && bowl.food > 0 && st.food < 60 ? 25 : 0;
+      w.drink = world.water && world.water.food > 0 && st.water < 60 ? 25 : 0;
+    }
     let tot = 0; for (const k in w) tot += w[k];
     let r = Math.random() * tot, choice = 'idle';
     for (const k in w) { r -= w[k]; if (r <= 0) { choice = k; break; } }
@@ -775,6 +956,7 @@ class Cat {
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; // painted artwork: smooth scaling, no blocky pixels
     ctx.drawImage(fr.img, -w / 2, -h, w, h);
     ctx.restore();
+    drawAccessory(this);
     const R = Math.max(w, h) * 0.75 + 24;
     if (S.battery !== false && !this.held) { // energy battery in the cat's top corner
       const k = Math.max(0.8, Math.min(1.4, s));
@@ -792,7 +974,12 @@ function addParticle(type, x, y) {
   if (type === 'crumb') { p.vx = rnd(-30, 30); p.vy = -rnd(30, 60); p.max = 0.5; }
   world.particles.push(p);
 }
-function say(cat, text) { sound(cat, soundForText(text)); world.particles.push({ type: 'say', text: tr(text), cat, x: cat.x, y: cat.y - cat.h - 6 * cat.s, vx: 0, vy: -6, life: 0, max: 2.4 }); }
+function say(cat, text) {
+  if (quietNow()) return; // quiet hours: no bubbles, no sounds
+  sound(cat, soundForText(text));
+  const shown = (S.phrases && S.phrases.includes(text)) ? text : tr(text);
+  world.particles.push({ type: 'say', text: shown, cat, x: cat.x, y: cat.y - cat.h - 6 * cat.s, vx: 0, vy: -6, life: 0, max: 2.4 });
+}
 function spawnDust(x, y, s) { for (let i = 0; i < 4; i++) world.particles.push({ type: 'dust', x: x + rnd(-20, 20) * s, y: y - 2, vx: rnd(-40, 40), vy: -rnd(8, 24), life: 0, max: 0.45 }); }
 function updateParticles(dt) {
   for (const p of world.particles) { p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.type === 'crumb') p.vy += 300 * dt; if (p.type === 'heart' || p.type === 'z') p.vx += Math.sin(p.life * 6) * 20 * dt; }
@@ -881,7 +1068,7 @@ function battHTML(v, charging) {
 const VOICE = { carol: 1.0, mina: 1.18 }; // Mina is a little higher pitched
 let AC = null, master = null;
 function audioOn() {
-  const vol = S.sound === 'off' ? 0 : S.sound === 'normal' ? 0.7 : 0.35;
+  const vol = (S.sound === 'off' || quietNow()) ? 0 : S.sound === 'normal' ? 0.7 : 0.35;
   if (!vol) return false;
   if (!AC) { try { AC = new AudioContext(); master = AC.createGain(); master.connect(AC.destination); } catch (e) { return false; } }
   if (AC.state === 'suspended' && !(AC instanceof OfflineAudioContext)) AC.resume().catch(() => {});
@@ -1061,6 +1248,9 @@ function updateToys(dt) {
     }
   }
   if (world.feather && now > world.feather.until) world.feather = null;
+  if (world.box && now > world.box.until && !world.box.cat) world.box = null;
+  if (world.scratch && now > world.scratch.until) world.scratch = null;
+  updateGame(dt);
 }
 // Food: a cream, speckled ceramic bowl with cat ears, tilted forward on a little pedestal (like Marius's photo).
 // Water: a small pet fountain - white base, frosted blue tank, steel top and a spout with running water.
@@ -1204,6 +1394,141 @@ function drawMouse(lz, s) {
   return { x: x - 45 * k, y: by - 20 * k, w: 90 * k, h: gy - by + 26 * k };
 }
 
+// ---------------- accessories (drawn over the head) ----------------
+function drawAccessory(c) {
+  const a = accessoryNow();
+  if (a === 'none' || c.cur.name === 'sleep') return;
+  const s = c.s, hx = c.x + c.dir * c.w * 0.06, hy = c.y - c.h * 0.80; // approx head centre
+  ctx.save();
+  if (a === 'bow') {
+    const bx = hx + c.dir * 11 * s, by = hy - 7 * s;
+    ctx.fillStyle = '#e5537a'; ctx.strokeStyle = '#8e2440'; ctx.lineWidth = 1.4 * s;
+    for (const d of [-1, 1]) {
+      ctx.beginPath(); ctx.moveTo(bx, by);
+      ctx.quadraticCurveTo(bx + d * 17 * s, by - 11 * s, bx + d * 18 * s, by);
+      ctx.quadraticCurveTo(bx + d * 17 * s, by + 11 * s, bx, by); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    ctx.fillStyle = '#ff8fab'; ctx.beginPath(); ctx.arc(bx, by, 5 * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  } else if (a === 'collar') {
+    const cy = c.y - c.h * 0.60;
+    ctx.strokeStyle = c.id === 'carol' ? '#c0392b' : '#e5537a'; ctx.lineWidth = 5 * s; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.ellipse(hx - c.dir * 4 * s, cy, 20 * s, 9 * s, 0, Math.PI * 0.08, Math.PI * 0.92); ctx.stroke();
+    ctx.fillStyle = '#f6c94b'; ctx.strokeStyle = '#9a7414'; ctx.lineWidth = 1.2 * s;
+    ctx.beginPath(); ctx.arc(hx + c.dir * 6 * s, cy + 10 * s, 5.5 * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#9a7414'; ctx.beginPath(); ctx.arc(hx + c.dir * 6 * s, cy + 12 * s, 1.6 * s, 0, Math.PI * 2); ctx.fill();
+    ctx.lineCap = 'butt';
+  } else if (a === 'hat' || a === 'witch' || a === 'santa') {
+    const bx = hx, by = hy - 9 * s;
+    if (a === 'santa') {
+      ctx.fillStyle = '#c0392b'; ctx.strokeStyle = '#7e241a'; ctx.lineWidth = 1.4 * s;
+      ctx.beginPath(); ctx.moveTo(bx - 19 * s, by); ctx.quadraticCurveTo(bx - 6 * s, by - 34 * s, bx + 16 * s, by - 38 * s);
+      ctx.quadraticCurveTo(bx + 26 * s, by - 30 * s, bx + 20 * s, by - 18 * s); ctx.lineTo(bx + 19 * s, by); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(bx, by, 21 * s, 6 * s, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(bx + 21 * s, by - 17 * s, 6.5 * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else {
+      ctx.fillStyle = a === 'witch' ? '#3a2e5e' : '#2e6f8e'; ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 1.4 * s;
+      ctx.beginPath(); ctx.ellipse(bx, by, 26 * s, 6.5 * s, -0.06 * c.dir, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); // brim
+      ctx.beginPath(); ctx.moveTo(bx - 15 * s, by - 2 * s);
+      ctx.quadraticCurveTo(bx - 10 * s, by - 30 * s, bx + (a === 'witch' ? 14 : 2) * s, by - 42 * s);
+      ctx.quadraticCurveTo(bx + 13 * s, by - 26 * s, bx + 15 * s, by - 2 * s); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = a === 'witch' ? '#e67e22' : '#f6c94b';
+      ctx.fillRect(bx - 14 * s, by - 10 * s, 28 * s, 5 * s); // band
+    }
+  }
+  ctx.restore();
+}
+
+// ---------------- cardboard box, scratching post, treat game ----------------
+function spawnBox() {
+  const x = cursor.inside ? clamp(cursor.x, minX() + 70, maxX() - 70) : clamp(L.wa.x + L.wa.w / 2 + rnd(-200, 200), minX() + 70, maxX() - 70);
+  const box = world.box = { x, until: performance.now() + 30000, cat: null };
+  const c = [...world.cats].filter(k => !k.held).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+  if (c) c.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); if (this.sleeping) yield* this.wakeUp(); yield* this.useBox(box); }, 2);
+}
+function spawnScratch() {
+  const x = cursor.inside ? clamp(cursor.x, minX() + 70, maxX() - 70) : clamp(L.wa.x + L.wa.w / 2 + rnd(-200, 200), minX() + 70, maxX() - 70);
+  const post = world.scratch = { x, until: performance.now() + 25000 };
+  const c = [...world.cats].filter(k => !k.held).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+  if (c) c.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); if (this.sleeping) yield* this.wakeUp(); yield* this.useScratch(post); }, 2);
+}
+function startGame() {
+  if (world.game) return;
+  world.game = { until: performance.now() + 30000, score: 0, next: 0 };
+  for (const c of world.cats) if (!c.held && c.sleeping) c.interrupt(c.wakeUp, 2);
+}
+function updateGame(dt) {
+  const g = world.game; if (!g) return;
+  const now = performance.now();
+  if (now >= g.until) {
+    const score = g.score; world.game = null;
+    world.treats = world.treats.filter(t => !t.game);
+    journalBump('games'); if (score > journal.best) { journal.best = score; try { localStorage.setItem(JOURNAL_KEY, JSON.stringify(journal)); } catch (e) { /* ignore */ } }
+    const c = world.cats[0];
+    if (c) { c.act = ''; say(c, tr('Score') + ': ' + score + '!'); for (let i = 0; i < Math.min(6, score); i++) addParticle('heart', c.x + rnd(-30, 30) * c.s, c.y - c.h * 0.8); }
+    return;
+  }
+  g.next -= dt;
+  if (g.next <= 0) {
+    g.next = 1.2;
+    const trt = { x: rnd(minX() + 40, maxX() - 40), y: floorY() - rnd(280, 420) * S.size, vy: 0, landed: false, age: 0, by: null, game: true };
+    world.treats.push(trt);
+    const cats = [...world.cats].filter(k => !k.held && !k.sleeping).sort((a, b) => Math.abs(a.x - trt.x) - Math.abs(b.x - trt.x));
+    const c = cats.find(k => k.prio <= 2 && !k.gameTarget) || cats[0];
+    if (c) { c.gameTarget = trt; c.interrupt(function* () { this.act = 'playing the treat game'; try { yield* this.getTreat(trt); } finally { if (this.gameTarget === trt) this.gameTarget = null; } }, 2); }
+  }
+}
+function drawBoxBack(dirty) { // box body behind the cat
+  const b = world.box; if (!b) return;
+  const s = S.size, w = 104 * s, h = 52 * s, x = b.x - w / 2, y = floorY() - h;
+  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(b.x, floorY() + 1, w * 0.52, 4 * s, 0, 0, Math.PI * 2); ctx.fill();
+  const g = ctx.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, '#a97c50'); g.addColorStop(0.5, '#c79a67'); g.addColorStop(1, '#9a6f45');
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#8a6238'; ctx.fillRect(x, y, w, 7 * s); // dark inside rim
+  ctx.strokeStyle = 'rgba(90,60,30,.55)'; ctx.lineWidth = 1.4 * s; ctx.strokeRect(x, y, w, h);
+  // open flaps
+  ctx.fillStyle = '#b98a58';
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 26 * s, y - 16 * s); ctx.lineTo(x + 8 * s, y - 20 * s); ctx.lineTo(x + 22 * s, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x + w, y); ctx.lineTo(x + w + 26 * s, y - 16 * s); ctx.lineTo(x + w - 8 * s, y - 20 * s); ctx.lineTo(x + w - 22 * s, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+  dirty.push({ x: x - 34 * s, y: y - 28 * s, w: w + 68 * s, h: h + 36 * s });
+}
+function drawBoxFront(dirty) { // front panel over the cat's lower body: she sits IN the box
+  const b = world.box; if (!b) return;
+  const s = S.size, w = 104 * s, h = 40 * s, x = b.x - w / 2, y = floorY() - h;
+  const g = ctx.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, '#b98a58'); g.addColorStop(0.5, '#d2a874'); g.addColorStop(1, '#a97c50');
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(90,60,30,.55)'; ctx.lineWidth = 1.4 * s; ctx.strokeRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(90,60,30,.35)'; ctx.lineWidth = 1 * s;
+  ctx.beginPath(); ctx.moveTo(x, y + 12 * s); ctx.lineTo(x + w, y + 12 * s); ctx.stroke(); // tape line
+  ctx.fillStyle = 'rgba(90,60,30,.5)'; ctx.font = `bold ${Math.round(11 * s)}px monospace`; ctx.textAlign = 'center';
+  ctx.fillText('FRAGILE', b.x, y + 28 * s); ctx.textAlign = 'left';
+  dirty.push({ x: x - 6, y: y - 6, w: w + 12, h: h + 12 });
+}
+function drawScratch(dirty) {
+  const p = world.scratch; if (!p) return;
+  const s = S.size, gy = floorY();
+  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(p.x, gy + 1, 34 * s, 4 * s, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#7a5a3a'; ctx.beginPath(); ctx.ellipse(p.x, gy - 3 * s, 32 * s, 7 * s, 0, 0, Math.PI * 2); ctx.fill(); // base
+  const top = gy - 96 * s;
+  const g = ctx.createLinearGradient(p.x - 13 * s, 0, p.x + 13 * s, 0); g.addColorStop(0, '#a97c50'); g.addColorStop(0.5, '#d8b98a'); g.addColorStop(1, '#9a6f45');
+  ctx.fillStyle = g; ctx.fillRect(p.x - 13 * s, top, 26 * s, gy - 6 * s - top);
+  ctx.strokeStyle = 'rgba(110,80,45,.6)'; ctx.lineWidth = 1.6 * s; // sisal rope wraps
+  for (let y = top + 5 * s; y < gy - 8 * s; y += 6 * s) { ctx.beginPath(); ctx.moveTo(p.x - 13 * s, y); ctx.lineTo(p.x + 13 * s, y + 3 * s); ctx.stroke(); }
+  ctx.fillStyle = '#e5537a'; ctx.beginPath(); ctx.ellipse(p.x, top, 17 * s, 6 * s, 0, 0, Math.PI * 2); ctx.fill(); // perch cap
+  ctx.strokeStyle = 'rgba(90,60,30,.5)'; ctx.lineWidth = 1.2 * s; ctx.strokeRect(p.x - 13 * s, top, 26 * s, gy - 6 * s - top);
+  dirty.push({ x: p.x - 42 * s, y: top - 14 * s, w: 84 * s, h: gy - top + 22 * s });
+}
+function drawGameHUD(dirty) {
+  const g = world.game; if (!g) return;
+  const left = Math.max(0, Math.ceil((g.until - performance.now()) / 1000));
+  const txt = '🐟 ' + tr('Score') + ': ' + g.score + '   ⏱ ' + left + 's';
+  ctx.save(); ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace';
+  const tw = ctx.measureText(txt).width, x = L.wa.x + L.wa.w / 2 - tw / 2 - 12, y = L.wa.y + 14;
+  ctx.fillStyle = 'rgba(255,250,240,.92)'; ctx.strokeStyle = '#4a3a2a'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(x, y, tw + 24, 30, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#4a3a2a'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x + 12, y + 16); ctx.restore();
+  dirty.push({ x: x - 6, y: y - 6, w: tw + 36, h: 42 });
+}
+
 function drawToys(dirty) {
   const s = S.size; const px = Math.max(3, Math.round(3.6 * s)), spx = Math.max(2, Math.round(3 * s));
   for (const b of [world.bowl, world.water]) { if (b) dirty.push(drawBowl(b, s)); }
@@ -1247,7 +1572,10 @@ function syncCats() {
 function targets(which) { return which === 'all' ? world.cats : world.cats.filter(c => c.id === which); }
 function doAction(cat, action) {
   const list = targets(cat); if (action === 'ball') { spawnBall(); world.cats.forEach(c => c.interrupt(function* () { yield* this.chaseBall(world.ball); }, 1)); return; }
-  if (action === 'removeball') { world.ball = null; world.laser = null; world.feather = null; world.treats = []; return; }
+  if (action === 'removeball') { world.ball = null; world.laser = null; world.feather = null; world.treats = []; world.box = null; world.scratch = null; world.game = null; return; }
+  if (action === 'box') { spawnBox(); return; }
+  if (action === 'scratch') { spawnScratch(); return; }
+  if (action === 'game') { startGame(); return; }
   if (action === 'laser') { startLaser(); return; }
   if (action === 'feather') { startFeather(); return; }
   if (action === 'dinner') { spawnBowl('food'); return; }
@@ -1297,7 +1625,7 @@ function doAction(cat, action) {
 const cardEl = document.getElementById('card');
 const card = { cat: null, tab: 'play', t: 0 };
 const TABS = {
-  play: [['🎾', 'Throw ball', 'ball'], ['🐭', 'Toy mouse', 'mouse'], ['🔴', 'Laser dot', 'laser'], ['🪶', 'Feather wand', 'feather'], ['💨', 'Zoomies!', 'zoomies-all'], ['🤼', 'Play-fight', 'wrestle'], ['🏃', 'Play tag', 'tag'], ['🧺', 'Put toys away', 'removeball']],
+  play: [['🎾', 'Throw ball', 'ball'], ['🐭', 'Toy mouse', 'mouse'], ['🔴', 'Laser dot', 'laser'], ['🪶', 'Feather wand', 'feather'], ['💨', 'Zoomies!', 'zoomies-all'], ['📦', 'Cardboard box', 'box'], ['🪵', 'Scratching post', 'scratch'], ['🐟', 'Treat game (30s)', 'game'], ['🤼', 'Play-fight', 'wrestle'], ['🏃', 'Play tag', 'tag'], ['🧺', 'Put toys away', 'removeball']],
   food: [['🍲', 'Dinner', 'dinner'], ['💧', 'Water', 'water'], ['🐟', 'Treat for her', 'treat-one'], ['🐠', 'Treat (drop at cursor)', 'treat']],
   tricks: [['⬆️', 'Jump', 'hop'], ['🖐️', 'High five', 'highfive'], ['👣', 'Follow me', 'follow'], ['🙆', 'Stretch', 'stretch'], ['🧼', 'Groom', 'groom'], ['💤', 'Nap (recharge ⚡)', 'nap'], ['💞', 'Groom each other', 'groombuddy'], ['😴', 'Cuddle nap together', 'cuddle'], ['🗣️', 'Meow!', 'meow'], ['😺', 'Purr', 'purr'], ['🐦', 'Chirp / trill', 'chirp'], ['😾', 'Yowl', 'yowl']],
 };
@@ -1309,15 +1637,18 @@ function renderCard() {
   const st = c.st; const days = Math.max(1, Math.round((Date.now() - st.since) / 864e5));
   let body;
   if (card.tab === 'me') {
-    const ro = S.lang === 'ro';
-    body = ro ? `<div class="me"><p>${esc(BIO_RO[c.id] || '')}</p>
-      <p>Jucăria preferată: <b>${esc(FAV_RO[c.id] || 'orice')}</b></p>
-      <p>Mângâieri: <b>${st.pets}</b> · Recompense: <b>${st.treats}</b> · Mese: <b>${st.meals}</b> · Salturi: <b>${st.hunts}</b></p>
-      <p>Locuiește pe desktopul tău de <b>${days}</b> ${days > 1 ? 'zile' : 'zi'}.</p></div>`
-    : `<div class="me"><p>${esc(BIO[c.id] || '')}</p>
-      <p>Favourite toy: <b>${esc(FAV[c.id] || 'everything')}</b></p>
+    const bio = (BIO_I18N[S.lang] || BIO)[c.id] || BIO[c.id] || '';
+    const fav = (FAV_I18N[S.lang] || FAV)[c.id] || FAV[c.id] || 'everything';
+    const j = journal;
+    body = `<div class="me"><p>${esc(bio)}</p>
+      <p>${esc(tr('Favourite toy'))}: <b>${esc(fav)}</b></p>
       <p>Pets: <b>${st.pets}</b> · Treats: <b>${st.treats}</b> · Meals: <b>${st.meals}</b> · Pounces: <b>${st.hunts}</b></p>
-      <p>Living on your desktop for <b>${days}</b> day${days > 1 ? 's' : ''}.</p></div>`;
+      <p>${esc(tr('Living on your desktop for'))} <b>${days}</b> ${esc(tr(days > 1 ? 'days' : 'day'))}.</p>
+      <p class="jr">📓 ${esc(tr('Today'))}: ${j.zoomies} ${esc(tr('zoomies'))} · ${j.naps} ${esc(tr('naps'))} · ${j.pets} ${esc(tr('pets'))} · ${j.treats} ${esc(tr('treats caught'))} · ${j.games} ${esc(tr('games'))} (${esc(tr('best score'))}: ${j.best})</p>
+      <div class="frm"><label>${esc(tr('Name'))}</label><input id="nm-in" maxlength="16" value="${esc(c.name)}"><button data-a="save-name">${esc(tr('Save name'))}</button></div>
+      <div class="frm"><label>${esc(tr('Your phrase'))}</label><input id="ph-in" maxlength="40" placeholder="mrrp!"><button data-a="add-phrase">${esc(tr('Add phrase'))}</button></div>
+      ${(S.phrases && S.phrases.length) ? `<p class="phl">${S.phrases.map(x => '“' + esc(x) + '”').join(' · ')}</p><button data-a="clear-phrases" class="clr">${esc(tr('Clear phrases'))}</button>` : ''}
+      </div>`;
   } else {
     body = '<div class="grid">' + TABS[card.tab].map(([ic, l, a]) => `<button data-a="${a}"><span class="ic">${ic}</span>${esc(tr(l))}</button>`).join('') + '</div>';
   }
@@ -1348,10 +1679,10 @@ function placeCard() {
 }
 function openCard(c) {
   if (!c) return;
-  card.cat = c; renderCard(); cardEl.style.display = 'block'; placeCard();
+  card.cat = c; renderCard(); cardEl.style.display = 'block'; placeCard(); api.setFocusable(true);
   say(c, pick(['mrrp?', 'meow!', 'prrr']));
 }
-function closeCard() { card.cat = null; cardEl.style.display = 'none'; }
+function closeCard() { card.cat = null; cardEl.style.display = 'none'; api.setFocusable(false); }
 function overCard(x, y) {
   if (!card.cat) return false;
   const r = cardEl.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
@@ -1390,9 +1721,20 @@ cardEl.addEventListener('click', e => {
   const a = b.dataset.a, c = card.cat;
   if (a === 'close') { closeCard(); return; }
   if (a === 'prev' || a === 'next') { const i = world.cats.indexOf(c), n = world.cats.length; openCard(world.cats[(i + (a === 'next' ? 1 : n - 1)) % n]); return; }
+  if (a === 'save-name') {
+    const v = (document.getElementById('nm-in') || {}).value || '';
+    if (v.trim()) { S.names = { ...(S.names || {}), [c.id]: v.trim().slice(0, 16) }; api.setSettings({ names: { [c.id]: S.names[c.id] } }); renderCard(); }
+    return;
+  }
+  if (a === 'add-phrase') {
+    const v = ((document.getElementById('ph-in') || {}).value || '').trim().slice(0, 40);
+    if (v) { S.phrases = [...(S.phrases || []), v].slice(0, 20); api.setSettings({ phrases: S.phrases }); renderCard(); }
+    return;
+  }
+  if (a === 'clear-phrases') { S.phrases = []; api.setSettings({ phrases: [] }); renderCard(); return; }
   if (a === 'zoomies-all') doAction('all', 'zoomies');
   else if (a === 'treat-one') doAction(c.id, 'treat');
-  else if (['ball', 'mouse', 'laser', 'feather', 'dinner', 'water', 'treat', 'removeball'].includes(a)) doAction('all', a);
+  else if (['ball', 'mouse', 'laser', 'feather', 'dinner', 'water', 'treat', 'removeball', 'box', 'scratch', 'game'].includes(a)) doAction('all', a);
   else if (['wrestle', 'tag', 'groombuddy', 'cuddle'].includes(a)) doAction(c.id, a);
   else doAction(c.id, a);
   b.classList.add('pop'); setTimeout(() => b.classList.remove('pop'), 180);
@@ -1435,7 +1777,15 @@ function onClick(c) {
 }
 api.onCursor(p => { cursor.x = p.x; cursor.y = p.y; cursor.inside = p.x >= 0 && p.y >= 0 && p.x <= L.w && p.y <= L.h; });
 api.onLayout(l => { L = l; resize(); });
-api.onSettings(s => { const sizeChanged = s.size !== S.size, langChanged = s.lang !== S.lang; S = s; if (langChanged && card.cat) renderCard(); if (sizeChanged) world.cats.forEach(c => { c.y = c.perched ? c.y : floorY(); }); syncCats(); });
+let wasQuiet = false;
+function quietTransition() {
+  const q = quietNow();
+  if (q && !wasQuiet) { // entering quiet hours: settle down for a long nap
+    for (const c of world.cats) if (!c.held && !c.sleeping) c.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); yield* this.sleepOn(240); }, 2);
+  }
+  wasQuiet = q;
+}
+api.onSettings(s => { const sizeChanged = s.size !== S.size, langChanged = s.lang !== S.lang; S = s; if (langChanged && card.cat) renderCard(); if (sizeChanged) world.cats.forEach(c => { c.y = c.perched ? c.y : floorY(); }); syncCats(); quietTransition(); });
 api.onInit(d => { L = d.layout; S = d.settings; resize(); syncCats(); });
 api.onCmd(m => { if (m.cmd === 'action') doAction(m.cat, m.action); });
 window.addEventListener('keydown', e => { if (e.key === 'Escape') closeCard(); });
@@ -1452,7 +1802,7 @@ let last = performance.now(), prevDirty = [], lastCursor = { x: 0, y: 0 }, still
 function frame(now) {
   requestAnimationFrame(frame);
   if (!ready) return;
-  const allSleep = world.cats.length && world.cats.every(c => c.sleeping) && !world.particles.length && !world.ball && !dragging && !world.laser && !world.feather && !world.treats.length && !card.cat;
+  const allSleep = world.cats.length && world.cats.every(c => c.sleeping) && !world.particles.length && !world.ball && !dragging && !world.laser && !world.feather && !world.treats.length && !world.game && !card.cat;
   if (allSleep && now - last < 80) return; // idle: ~12 fps
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   // cursor motion bookkeeping
@@ -1478,15 +1828,20 @@ function frame(now) {
     if (!c.held && Math.abs(dx) > 0.3 && (c.cur.name === 'run' || c.cur.name === 'walk') && sgn(dx) !== c.dir) c.setDir(sgn(dx));
   });
   updateBall(dt); updateToys(dt); updateParticles(dt);
+  if ((frame.qT = (frame.qT || 0) + dt) > 20) { frame.qT = 0; quietTransition(); }
   if (card.cat) { if (!world.cats.includes(card.cat)) closeCard(); else if ((card.t += dt) > 0.4) { card.t = 0; refreshCard(); } }
   // click-through only when not over a cat
   if (!dragging && !pending && !cardDrag) setInteractive(overCard(cursor.x, cursor.y) || world.cats.some(c => c.hit(cursor.x, cursor.y)));
   // paint (dirty-rect clearing keeps a full-screen canvas cheap)
   for (const r of prevDirty) ctx.clearRect(Math.floor(r.x), Math.floor(r.y), Math.ceil(r.w) + 2, Math.ceil(r.h) + 2);
   const dirty = [];
+  drawScratch(dirty);
+  drawBoxBack(dirty);
   drawToys(dirty);
   drawBall(dirty);
   for (const c of [...world.cats].sort((a, b) => a.y - b.y)) { const r = c.draw(); if (r) dirty.push(r); }
+  drawBoxFront(dirty);
+  drawGameHUD(dirty);
   drawParticles(dirty);
   prevDirty = dirty;
 }
@@ -1503,5 +1858,5 @@ async function renderSound(kind, id = 'carol') {
   [AC, master] = keep;
   const buf = await off.startRendering(); return Array.from(buf.getChannelData(0));
 }
-window.__pets = { renderSound, sound, clipBuf, world, doAction, openCard, closeCard, card, cursor, S: () => S, L: () => L, ready: () => ready, Cat };
+window.__pets = { renderSound, sound, clipBuf, world, doAction, openCard, closeCard, card, cursor, S: () => S, L: () => L, ready: () => ready, Cat, quietNow, accessoryNow, journal: () => journal, startGame, spawnBox, spawnScratch };
 })();

@@ -2,7 +2,8 @@
 // One transparent, click-through, always-on-top window covers the chosen display.
 // The renderer draws the cats on a canvas and only makes the window clickable
 // while the mouse is actually over a cat, so it never gets in your way.
-const { app, BrowserWindow, Tray, Menu, screen, ipcMain, nativeImage, globalShortcut } = require('electron');
+const { app, BrowserWindow, Tray, Menu, screen, ipcMain, nativeImage, globalShortcut, shell } = require('electron');
+const https = require('https');
 const path = require('path');
 const fs = require('fs');
 
@@ -21,12 +22,16 @@ const DEFAULTS = {
   visible: true,
   battery: true,
   sound: 'quiet', // off | quiet | normal
-  lang: 'en',     // en | ro
+  lang: 'en',     // en | ro | es | fr | de
+  quiet: 'off',   // off | night (22:00-08:00) | work (09:00-17:00)
+  accessory: 'none', // none | bow | collar | hat | holiday (auto by date)
+  names: { carol: 'Carol', mina: 'Mina' },
+  phrases: [],    // the user's own speech-bubble lines
 };
 let settings = { ...DEFAULTS };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 function loadSettings() {
-  try { settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch (e) { settings = { ...DEFAULTS }; }
+  try { const raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); settings = { ...DEFAULTS, ...raw, names: { ...DEFAULTS.names, ...(raw.names || {}) }, phrases: Array.isArray(raw.phrases) ? raw.phrases : [] }; } catch (e) { settings = { ...DEFAULTS }; }
 }
 function saveSettings() {
   try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) { /* ignore */ }
@@ -35,6 +40,7 @@ function saveSettings() {
 let win = null, tray = null, curDisplay = null, pollTimer = null, topTimer = null;
 let interactive = false;
 const NAMES = { carol: 'Carol', mina: 'Mina' };
+const nameOf = id => (settings.names && settings.names[id]) || NAMES[id] || id;
 
 // ---------- start at login ----------
 // Packaged app: the normal OS login item. Run from source (npm start / start-mac.command / start-windows.bat):
@@ -159,6 +165,39 @@ function startPolling() {
   }, 4000);
 }
 
+// ---------- update check (GitHub Releases) ----------
+let updateInfo = null; // { version, url } when a newer release exists
+function newerVersion(a, b) { // is a > b ? (x.y.z)
+  const pa = String(a).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); }
+  return false;
+}
+function checkForUpdates() {
+  try {
+    const req = https.get({
+      hostname: 'api.github.com',
+      path: '/repos/ionutmariusdutan/carol-and-mina-desktop-cats/releases/latest',
+      headers: { 'User-Agent': 'Carol-and-Mina/' + app.getVersion(), Accept: 'application/vnd.github+json' },
+      timeout: 8000,
+    }, res => {
+      let body = '';
+      res.on('data', d => { body += d; if (body.length > 200000) req.destroy(); });
+      res.on('end', () => {
+        try {
+          const rel = JSON.parse(body);
+          if (res.statusCode === 200 && rel.tag_name && newerVersion(rel.tag_name, app.getVersion())) {
+            updateInfo = { version: String(rel.tag_name).replace(/^v/, ''), url: rel.html_url };
+          } else updateInfo = null;
+        } catch (e) { /* ignore: offline or rate-limited */ }
+        rebuildTray();
+      });
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => { /* ignore */ });
+  } catch (e) { /* ignore */ }
+}
+
 // ---------- menus ----------
 function sendCmd(msg) { if (win && !win.isDestroyed()) win.webContents.send('cmd', msg); }
 function applySettings(patch) {
@@ -209,20 +248,79 @@ const MENU_RO = {
   'Cursor chasing': 'Vânătoare de cursor', 'Often': 'Des', 'Sometimes': 'Uneori', 'Never': 'Niciodată',
   'Sounds (meows & purrs)': 'Sunete (mieunat și tors)', 'Off': 'Oprite', 'Quiet': 'Încet',
   'Show energy battery': 'Arată bateria de energie', 'Display': 'Ecran', 'Start automatically when I log in': 'Pornește automat la autentificare',
-  'Quit': 'Ieșire',
+  'Quit': 'Ieșire', 'Cardboard box': 'Cutie de carton', 'Scratching post': 'Stâlp de zgâriat', 'Treat-catching game (30s)': 'Joc: prinde deliciile (30s)',
+  'Quiet hours': 'Ore de liniște', 'Night (22:00-08:00)': 'Noaptea (22:00-08:00)', 'Work hours (09:00-17:00)': 'Program de lucru (09:00-17:00)',
+  'Accessories': 'Accesorii', 'None': 'Niciunul', 'Bow': 'Fundiță', 'Collar with bell': 'Zgardă cu clopoțel', 'Hat': 'Pălărie', 'Holiday (auto)': 'Sărbători (automat)',
+  'Check for updates': 'Verifică actualizări',
 };
+const MENU_ES = {
+  'Open care card': 'Abrir ficha', 'Pet / give love': 'Acariciar', 'Come here (to my cursor)': 'Ven aquí (a mi cursor)', 'Follow me around': 'Sígueme',
+  'High five': 'Choca la pata', 'Zoomies!': '¡Correteo!', 'Meow!': '¡Miau!', 'Play together': 'Jugar juntas', 'Play-fight': 'Lucha juguetona',
+  'Play tag': 'Pilla-pilla', 'Groom each other': 'Acicalarse', 'Cuddle nap': 'Siesta abrazadas', 'Chase my cursor': 'Persigue mi cursor',
+  'Jump': 'Salta', 'Stretch': 'Estírate', 'Groom / play': 'Acicálate / juega', 'Take a nap on the taskbar': 'Echa una siesta', 'Wake up': 'Despierta',
+  'Come down from here': 'Baja de ahí', 'Both cats': 'Ambas gatas', 'Feed': 'Comida', 'Dinner bowl': 'Cuenco de comida', 'Water bowl': 'Cuenco de agua',
+  'Drop a treat': 'Suelta un premio', 'Play': 'Jugar', 'Toss a ball': 'Lanza una pelota', 'Toy mouse': 'Ratón de juguete', 'Laser dot': 'Punto láser',
+  'Feather wand (follows your cursor)': 'Varita de plumas (sigue tu cursor)', 'Zoomies! (both cats)': '¡Correteo! (ambas)',
+  'Cardboard box': 'Caja de cartón', 'Scratching post': 'Rascador', 'Treat-catching game (30s)': 'Juego de premios (30s)',
+  'Put the toys away': 'Guardar juguetes', 'Cats': 'Gatas', 'Size': 'Tamaño', 'Small': 'Pequeño', 'Normal': 'Normal', 'Large': 'Grande', 'Huge': 'Enorme',
+  'Cursor chasing': 'Perseguir cursor', 'Often': 'A menudo', 'Sometimes': 'A veces', 'Never': 'Nunca',
+  'Sounds (meows & purrs)': 'Sonidos (maullidos y ronroneos)', 'Off': 'Apagado', 'Quiet': 'Bajo',
+  'Quiet hours': 'Horas de silencio', 'Night (22:00-08:00)': 'Noche (22:00-08:00)', 'Work hours (09:00-17:00)': 'Horario laboral (09:00-17:00)',
+  'Accessories': 'Accesorios', 'None': 'Ninguno', 'Bow': 'Lazo', 'Collar with bell': 'Collar con cascabel', 'Hat': 'Sombrero', 'Holiday (auto)': 'Fiestas (auto)',
+  'Show energy battery': 'Mostrar batería de energía', 'Display': 'Pantalla', 'Start automatically when I log in': 'Iniciar al iniciar sesión',
+  'Check for updates': 'Buscar actualizaciones', 'Quit': 'Salir',
+};
+const MENU_FR = {
+  'Open care card': 'Ouvrir la fiche', 'Pet / give love': 'Caresser', 'Come here (to my cursor)': 'Viens ici (vers mon curseur)', 'Follow me around': 'Suis-moi',
+  'High five': 'Tape-m’en cinq', 'Zoomies!': 'Course folle !', 'Meow!': 'Miaou !', 'Play together': 'Jouer ensemble', 'Play-fight': 'Bagarre pour rire',
+  'Play tag': 'Chat perché', 'Groom each other': 'Toilette mutuelle', 'Cuddle nap': 'Sieste câlin', 'Chase my cursor': 'Chasse mon curseur',
+  'Jump': 'Saute', 'Stretch': 'Étire-toi', 'Groom / play': 'Toilette / jeu', 'Take a nap on the taskbar': 'Fais une sieste', 'Wake up': 'Réveille-toi',
+  'Come down from here': 'Descends de là', 'Both cats': 'Les deux chattes', 'Feed': 'Nourrir', 'Dinner bowl': 'Gamelle', 'Water bowl': "Gamelle d'eau",
+  'Drop a treat': 'Lâcher une friandise', 'Play': 'Jouer', 'Toss a ball': 'Lancer une balle', 'Toy mouse': 'Souris jouet', 'Laser dot': 'Point laser',
+  'Feather wand (follows your cursor)': 'Baguette à plumes (suit le curseur)', 'Zoomies! (both cats)': 'Course folle ! (les deux)',
+  'Cardboard box': 'Carton', 'Scratching post': 'Griffoir', 'Treat-catching game (30s)': 'Jeu des friandises (30s)',
+  'Put the toys away': 'Ranger les jouets', 'Cats': 'Chattes', 'Size': 'Taille', 'Small': 'Petite', 'Normal': 'Normale', 'Large': 'Grande', 'Huge': 'Énorme',
+  'Cursor chasing': 'Chasse du curseur', 'Often': 'Souvent', 'Sometimes': 'Parfois', 'Never': 'Jamais',
+  'Sounds (meows & purrs)': 'Sons (miaulements et ronrons)', 'Off': 'Coupés', 'Quiet': 'Doux',
+  'Quiet hours': 'Heures calmes', 'Night (22:00-08:00)': 'Nuit (22h00-08h00)', 'Work hours (09:00-17:00)': 'Heures de travail (09h00-17h00)',
+  'Accessories': 'Accessoires', 'None': 'Aucun', 'Bow': 'Nœud', 'Collar with bell': 'Collier à clochette', 'Hat': 'Chapeau', 'Holiday (auto)': 'Fêtes (auto)',
+  'Show energy battery': "Afficher la batterie d'énergie", 'Display': 'Écran', 'Start automatically when I log in': "Démarrer à l'ouverture de session",
+  'Check for updates': 'Vérifier les mises à jour', 'Quit': 'Quitter',
+};
+const MENU_DE = {
+  'Open care card': 'Pflegekarte öffnen', 'Pet / give love': 'Streicheln', 'Come here (to my cursor)': 'Komm her (zu meinem Cursor)', 'Follow me around': 'Folge mir',
+  'High five': 'High five', 'Zoomies!': 'Zoomies!', 'Meow!': 'Miau!', 'Play together': 'Zusammen spielen', 'Play-fight': 'Spielkampf',
+  'Play tag': 'Fangen spielen', 'Groom each other': 'Gegenseitig putzen', 'Cuddle nap': 'Kuschelschlaf', 'Chase my cursor': 'Jage meinen Cursor',
+  'Jump': 'Spring', 'Stretch': 'Streck dich', 'Groom / play': 'Putzen / spielen', 'Take a nap on the taskbar': 'Mach ein Nickerchen', 'Wake up': 'Wach auf',
+  'Come down from here': 'Komm da runter', 'Both cats': 'Beide Katzen', 'Feed': 'Füttern', 'Dinner bowl': 'Futternapf', 'Water bowl': 'Wassernapf',
+  'Drop a treat': 'Leckerli fallen lassen', 'Play': 'Spielen', 'Toss a ball': 'Ball werfen', 'Toy mouse': 'Spielmaus', 'Laser dot': 'Laserpunkt',
+  'Feather wand (follows your cursor)': 'Federwedel (folgt deinem Cursor)', 'Zoomies! (both cats)': 'Zoomies! (beide)',
+  'Cardboard box': 'Pappkarton', 'Scratching post': 'Kratzbaum', 'Treat-catching game (30s)': 'Leckerli-Spiel (30s)',
+  'Put the toys away': 'Spielzeug wegräumen', 'Cats': 'Katzen', 'Size': 'Größe', 'Small': 'Klein', 'Normal': 'Normal', 'Large': 'Groß', 'Huge': 'Riesig',
+  'Cursor chasing': 'Cursor jagen', 'Often': 'Oft', 'Sometimes': 'Manchmal', 'Never': 'Nie',
+  'Sounds (meows & purrs)': 'Geräusche (Miauen & Schnurren)', 'Off': 'Aus', 'Quiet': 'Leise',
+  'Quiet hours': 'Ruhezeiten', 'Night (22:00-08:00)': 'Nachts (22:00-08:00)', 'Work hours (09:00-17:00)': 'Arbeitszeit (09:00-17:00)',
+  'Accessories': 'Accessoires', 'None': 'Keine', 'Bow': 'Schleife', 'Collar with bell': 'Halsband mit Glöckchen', 'Hat': 'Hut', 'Holiday (auto)': 'Feiertage (auto)',
+  'Show energy battery': 'Energiebatterie anzeigen', 'Display': 'Bildschirm', 'Start automatically when I log in': 'Automatisch bei Anmeldung starten',
+  'Check for updates': 'Nach Updates suchen', 'Quit': 'Beenden',
+};
+const MENUS = { ro: MENU_RO, es: MENU_ES, fr: MENU_FR, de: MENU_DE };
 function trMenu(items, parent) {
-  if (settings.lang !== 'ro') return items;
+  const dict = MENUS[settings.lang];
+  if (!dict) return items;
+  const pre = { ro: ['Fișa: ', 'Ecranul ', 'Ascunde pisicile  (Ctrl/Cmd+Alt+P)', 'Arată pisicile  (Ctrl/Cmd+Alt+P)'],
+    es: ['Ficha: ', 'Pantalla ', 'Ocultar gatas  (Ctrl/Cmd+Alt+P)', 'Mostrar gatas  (Ctrl/Cmd+Alt+P)'],
+    fr: ['Fiche : ', 'Écran ', 'Masquer les chattes  (Ctrl/Cmd+Alt+P)', 'Afficher les chattes  (Ctrl/Cmd+Alt+P)'],
+    de: ['Pflegekarte: ', 'Bildschirm ', 'Katzen verstecken  (Ctrl/Cmd+Alt+P)', 'Katzen zeigen  (Ctrl/Cmd+Alt+P)'] }[settings.lang];
   return items.map(it => {
     const o = { ...it };
     if (o.label) {
       let l = o.label;
-      if (parent === 'Sounds (meows & purrs)' && l === 'Normal') l = 'Normal'; // "Normal" volume, not "normal size"
-      else if (MENU_RO[l]) l = MENU_RO[l];
-      else if (l.startsWith('Care card: ')) l = 'Fișa: ' + l.slice(11);
-      else if (l.startsWith('Display ')) l = 'Ecranul ' + l.slice(8);
-      else if (l.startsWith('Hide cats')) l = 'Ascunde pisicile  (Ctrl/Cmd+Alt+P)';
-      else if (l.startsWith('Show cats')) l = 'Arată pisicile  (Ctrl/Cmd+Alt+P)';
+      if (dict[l]) l = dict[l];
+      else if (l.startsWith('Care card: ')) l = pre[0] + l.slice(11);
+      else if (l.startsWith('Display ')) l = pre[1] + l.slice(8);
+      else if (l.startsWith('Hide cats')) l = pre[2];
+      else if (l.startsWith('Show cats')) l = pre[3];
       o.label = l;
     }
     if (Array.isArray(o.submenu)) o.submenu = trMenu(o.submenu, it.label);
@@ -240,13 +338,13 @@ function buildMenu(catId) {
   const displays = screen.getAllDisplays();
   const tpl = [];
   if (catId) {
-    tpl.push({ label: NAMES[catId], enabled: false }, ...catActions(catId), { type: 'separator' });
+    tpl.push({ label: nameOf(catId), enabled: false }, ...catActions(catId), { type: 'separator' });
     tpl.push({ label: 'Both cats', submenu: catActions(null) }, { type: 'separator' });
   } else {
     tpl.push({ label: 'Carol & Mina', enabled: false }, { label: 'Both cats', submenu: catActions(null) }, { type: 'separator' });
   }
   const all = action => () => sendCmd({ cmd: 'action', cat: 'all', action });
-  if (!catId) tpl.push(...settings.cats.map(c => ({ label: `Care card: ${NAMES[c]}`, click: () => sendCmd({ cmd: 'action', cat: c, action: 'card' }) })), { type: 'separator' });
+  if (!catId) tpl.push(...settings.cats.map(c => ({ label: `Care card: ${nameOf(c)}`, click: () => sendCmd({ cmd: 'action', cat: c, action: 'card' }) })), { type: 'separator' });
   tpl.push(
     { label: 'Feed', submenu: [
       { label: 'Dinner bowl', click: all('dinner') },
@@ -259,13 +357,16 @@ function buildMenu(catId) {
       { label: 'Laser dot', click: all('laser') },
       { label: 'Feather wand (follows your cursor)', click: all('feather') },
       { label: 'Zoomies! (both cats)', click: all('zoomies') },
+      { label: 'Cardboard box', click: all('box') },
+      { label: 'Scratching post', click: all('scratch') },
+      { label: 'Treat-catching game (30s)', click: all('game') },
     ] },
     { label: 'Put the toys away', click: all('removeball') },
     { type: 'separator' },
     {
       label: 'Cats', submenu: [
-        { label: 'Carol', type: 'checkbox', checked: has('carol'), click: () => toggleCat('carol') },
-        { label: 'Mina', type: 'checkbox', checked: has('mina'), click: () => toggleCat('mina') },
+        { label: nameOf('carol'), type: 'checkbox', checked: has('carol'), click: () => toggleCat('carol') },
+        { label: nameOf('mina'), type: 'checkbox', checked: has('mina'), click: () => toggleCat('mina') },
       ],
     },
     {
@@ -277,8 +378,16 @@ function buildMenu(catId) {
         { label: l, type: 'radio', checked: (settings.sound || 'quiet') === v, click: () => applySettings({ sound: v }) })),
     },
     {
-      label: 'Language / Limbă', submenu: [['English', 'en'], ['Română', 'ro']].map(([l, v]) => (
+      label: 'Language / Limbă', submenu: [['English', 'en'], ['Română', 'ro'], ['Español', 'es'], ['Français', 'fr'], ['Deutsch', 'de']].map(([l, v]) => (
         { label: l, type: 'radio', checked: (settings.lang || 'en') === v, click: () => applySettings({ lang: v }) })),
+    },
+    {
+      label: 'Quiet hours', submenu: [['Off', 'off'], ['Night (22:00-08:00)', 'night'], ['Work hours (09:00-17:00)', 'work']].map(([l, v]) => (
+        { label: l, type: 'radio', checked: (settings.quiet || 'off') === v, click: () => applySettings({ quiet: v }) })),
+    },
+    {
+      label: 'Accessories', submenu: [['None', 'none'], ['Bow', 'bow'], ['Collar with bell', 'collar'], ['Hat', 'hat'], ['Holiday (auto)', 'holiday']].map(([l, v]) => (
+        { label: l, type: 'radio', checked: (settings.accessory || 'none') === v, click: () => applySettings({ accessory: v }) })),
     },
     { label: 'Show energy battery', type: 'checkbox', checked: settings.battery !== false, click: m => applySettings({ battery: m.checked }) },
     {
@@ -298,6 +407,8 @@ function buildMenu(catId) {
     { type: 'separator' },
     { label: 'Start automatically when I log in', type: 'checkbox', checked: !!settings.autostart, click: m => applySettings({ autostart: m.checked }) },
     { label: settings.visible ? 'Hide cats  (Ctrl/Cmd+Alt+P)' : 'Show cats  (Ctrl/Cmd+Alt+P)', click: toggleVisible },
+    ...(updateInfo ? [{ label: `⬆ Update available: v${updateInfo.version}`, click: () => shell.openExternal(updateInfo.url) }] : []),
+    { label: 'Check for updates', click: () => checkForUpdates() },
     { label: 'Quit', click: () => app.quit() },
   );
   return Menu.buildFromTemplate(trMenu(tpl));
@@ -332,6 +443,26 @@ ipcMain.on('context-menu', (_e, catId) => {
   buildMenu(catId).popup({ window: win });
 });
 ipcMain.on('quit', () => app.quit());
+ipcMain.on('settings-patch', (_e, patch) => {
+  if (!patch || typeof patch !== 'object') return;
+  const clean = {};
+  if (patch.names && typeof patch.names === 'object') {
+    clean.names = { ...settings.names };
+    for (const id of ['carol', 'mina']) {
+      const v = patch.names[id];
+      if (typeof v === 'string' && v.trim()) clean.names[id] = v.trim().slice(0, 16);
+    }
+  }
+  if (Array.isArray(patch.phrases)) {
+    clean.phrases = patch.phrases.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 40)).slice(0, 20);
+  }
+  if (Object.keys(clean).length) applySettings(clean);
+});
+ipcMain.on('set-focusable', (_e, v) => {
+  if (!win || win.isDestroyed()) return;
+  win.setFocusable(!!v); // the care card needs keyboard focus for its text inputs
+  if (v) win.focus();
+});
 
 // ---------- lifecycle ----------
 app.whenReady().then(() => {
@@ -343,6 +474,7 @@ app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Alt+P', toggleVisible);
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, repositionWindow);
   setAutostart(settings.autostart); // refreshes the path in case the folder was moved
+  setTimeout(checkForUpdates, 3000);
 });
 app.on('second-instance', () => { if (win) { settings.visible = true; win.showInactive(); } });
 app.on('window-all-closed', () => { /* keep running in the tray */ });
