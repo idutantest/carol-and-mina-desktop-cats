@@ -1794,9 +1794,11 @@ function placeCard() {
   x = clamp(x, 0, L.w - W); y = clamp(y, 0, L.h - 40);
   cardEl.style.left = Math.round(x) + 'px'; cardEl.style.top = Math.round(y) + 'px';
 }
-function openCard(c) {
+function openCard(c, keepPos) {
   if (!c) return;
-  card.cat = c; renderCard(); cardEl.style.display = 'block'; placeCard(); api.setFocusable(true);
+  card.cat = c; renderCard(); cardEl.style.display = 'block';
+  if (!keepPos) placeCard(); // prev/next switching keeps the card where it is
+  api.setFocusable(true);
   say(c, pick(['mrrp?', 'meow!', 'prrr']));
 }
 function closeCard() { card.cat = null; cardEl.style.display = 'none'; api.setFocusable(false); }
@@ -1837,7 +1839,7 @@ cardEl.addEventListener('click', e => {
   if (b.dataset.tab) { card.tab = b.dataset.tab; renderCard(); return; }
   const a = b.dataset.a, c = card.cat;
   if (a === 'close') { closeCard(); return; }
-  if (a === 'prev' || a === 'next') { const i = world.cats.indexOf(c), n = world.cats.length; openCard(world.cats[(i + (a === 'next' ? 1 : n - 1)) % n]); return; }
+  if (a === 'prev' || a === 'next') { const i = world.cats.indexOf(c), n = world.cats.length; openCard(world.cats[(i + (a === 'next' ? 1 : n - 1)) % n], true); return; }
   if (a === 'save-name') {
     const v = (document.getElementById('nm-in') || {}).value || '';
     if (v.trim()) {
