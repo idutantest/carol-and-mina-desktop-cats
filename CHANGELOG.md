@@ -5,6 +5,8 @@
 - Diagnostic log (`app.log` in the app data folder): start line, per-minute
   heartbeat with each cat's position/activity, renderer errors. New
   "Open logs folder" item in the app menu.
+- macOS builds are now ad-hoc signed, fixing "app is damaged" on Apple
+  Silicon (still not notarized: use Open Anyway on first run).
 - Two bowls: pressing Dinner/Water again adds a second bowl/fountain, and
   cats split between them, each with her own.
 - Sleeping cats no longer lie on top of each other: cuddle naps are side
