@@ -67,7 +67,7 @@ function replacePreviousInstance() {
 replacePreviousInstance();
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
-const BREED_IDS = ['carol', 'mina', 'russian-blue', 'abyssinian', 'american-shorthair', 'birman', 'bombay', 'british-longhair', 'british-shorthair', 'burmese'];
+const BREED_IDS = ['carol', 'mina', 'russian-blue', 'abyssinian', 'american-shorthair', 'birman', 'bombay', 'british-longhair', 'british-shorthair', 'burmese', 'chartreux', 'devon-rex', 'egyptian-mau', 'exotic-shorthair', 'german-rex', 'havana-brown', 'korat', 'kurilean-bobtail', 'laperm', 'maine-coon', 'manx', 'munchkin', 'nebelung'];
 const DEFAULTS = {
   cats: ['carol', 'mina'],
   profiles: [

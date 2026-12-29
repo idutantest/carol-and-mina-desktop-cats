@@ -24,6 +24,10 @@ Install steps per platform are at the bottom of this README
 
 - **Create your own cat** 🐾 — in Settings, a step-by-step wizard with progress: add at least 8 photos of your cat (front + side), copy the ready-made prompt, download the Carol/Mina reference sheet, generate her 32-pose sprite sheet in Gemini (Nano Banana), upload it back and the app slices it automatically. Name her, tune her personality traits, and she lives on your desktop. Local by default; public GitHub listing only with your explicit consent. Export her profile as `.json` and import it on another computer.
 
+- **13 new breeds** 🐱 — Chartreux, Devon Rex, Egyptian Mau, Exotic Shorthair, German Rex, Havana Brown, Korat, Kurilean Bobtail, LaPerm, Maine Coon (big!), Manx, Munchkin (small!) and Nebelung, each with her own traits and bio, marked **NEW** in Settings. / **13 rase noi** — marcate **NEW** în Setări.
+
+<p align="center"><img src="docs/breeds-v4.png" width="1000" alt="Carol, Mina and 21 breeds"></p>
+
 ## What's new in 3.1.1
 
 Diagnostic log (`app.log`) with per-minute heartbeat and an "Open logs

@@ -87,6 +87,7 @@ function galleryHtml() {
   if (!list.length) return '<div class="hint">—</div>';
   return list.map(b => `
     <button type="button" class="breed-card${b.id === selectedBreed ? ' sel' : ''}" data-breed="${esc(b.id)}">
+      ${b.isNew ? '<span class="new-badge">NEW</span>' : ''}
       <img src="../assets/${esc(b.id)}/idle_0.png" alt="">
       <div class="bn">${esc(breedName(b))}</div>
       ${traitBars(b)}

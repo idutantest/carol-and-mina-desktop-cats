@@ -9,6 +9,10 @@
   with a visible progress wizard. Name her, set personality traits, and she
   joins your desktop. Profiles are local by default; publishing to the public
   GitHub list is opt-in consent only (future feature).
+- **13 new breeds**: Chartreux, Devon Rex, Egyptian Mau, Exotic Shorthair,
+  German Rex, Havana Brown, Korat, Kurilean Bobtail, LaPerm, Maine Coon
+  (larger by default), Manx, Munchkin (smaller by default) and Nebelung —
+  32 poses each, own traits/bios (EN/RO), marked NEW in the Settings gallery.
 - Export a custom cat profile as `.json` and import it on another computer
   (Settings → My cats).
 
