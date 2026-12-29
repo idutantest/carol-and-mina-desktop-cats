@@ -10,15 +10,33 @@ the window only becomes clickable while your mouse is directly over a cat.
 ## Download
 Ready-made apps, no Node.js needed — pick your platform:
 
-* **Windows:** [Carol.and.Mina.2.0.2.exe](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v2.0.2/Carol.and.Mina.2.0.2.exe) (portable)
-* **macOS Apple Silicon:** [Carol.and.Mina-2.0.2-arm64-mac.zip](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v2.0.2/Carol.and.Mina-2.0.2-arm64-mac.zip)
-* **macOS Intel:** [Carol.and.Mina-2.0.2-mac.zip](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v2.0.2/Carol.and.Mina-2.0.2-mac.zip)
-* **Linux x64:** [Carol.and.Mina-2.0.2.AppImage](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v2.0.2/Carol.and.Mina-2.0.2.AppImage) · [.deb](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v2.0.2/carol-and-mina-desktop-pets_2.0.2_amd64.deb)
-* **Linux arm64:** [Carol.and.Mina-2.0.2-arm64.AppImage](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v2.0.2/Carol.and.Mina-2.0.2-arm64.AppImage) · [.deb](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v2.0.2/carol-and-mina-desktop-pets_2.0.2_arm64.deb)
+* **Windows:** [Carol.and.Mina.3.0.0.exe](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v3.0.0/Carol.and.Mina.3.0.0.exe) (portable)
+* **macOS Apple Silicon:** [Carol.and.Mina-3.0.0-arm64-mac.zip](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v3.0.0/Carol.and.Mina-3.0.0-arm64-mac.zip)
+* **macOS Intel:** [Carol.and.Mina-3.0.0-mac.zip](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v3.0.0/Carol.and.Mina-3.0.0-mac.zip)
+* **Linux x64:** [Carol.and.Mina-3.0.0.AppImage](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v3.0.0/Carol.and.Mina-3.0.0.AppImage) · [.deb](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v3.0.0/carol-and-mina-desktop-pets_3.0.0_amd64.deb)
+* **Linux arm64:** [Carol.and.Mina-3.0.0-arm64.AppImage](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v3.0.0/Carol.and.Mina-3.0.0-arm64.AppImage) · [.deb](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/download/v3.0.0/carol-and-mina-desktop-pets_3.0.0_arm64.deb)
 
 All versions are on the [Releases page](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/latest).
 Install steps per platform are at the bottom of this README
 ([Prebuilt apps](#prebuilt-apps-if-you-downloaded-them)).
+
+## What's new in 3.0
+
+* **Add cats by breed** — besides Carol and Mina (Persians), you can now add cats from
+  **8 breeds**: Russian Blue, Abyssinian, American Shorthair, Birman, Bombay,
+  British Longhair, British Shorthair and Burmese — each with her own sprites, bio,
+  favourite toy and personality traits (energy, vocality, sociability, size) that
+  change how she behaves. Up to 12 cats on your desktop.
+* **Settings window** — a proper Settings window (breed gallery with search and
+  animated preview, cat management, all options) and a much shorter tray menu.
+* **Movable objects** — drag the food bowl, water fountain, cardboard box or
+  scratching post anywhere, even onto a higher line; the cats jump up to it.
+
+*Pe scurt, în română: poți adăuga pisici din 8 rase noi (Albastru de Rusia,
+Abisiniană, American Shorthair, Birmaneză, Bombay, Britanică cu păr lung,
+Britanică cu păr scurt, Burmeză), fiecare cu trăsături proprii de personalitate;
+fereastră de Setări cu galerie de rase și meniu mai scurt; castronul, fântâna,
+cutia și stâlpul se pot muta oriunde, iar pisicile sar pe linia lor.*
 
 ## What's new in 2.0
 
@@ -171,10 +189,10 @@ Download from the [Releases page](https://github.com/ionutmariusdutan/carol-and-
   in the right-hand section, and click **Open Anyway** next to the Carol and Mina message, then confirm **Open**.
   If that is any trouble, `start-mac.command` (run from source) is the reliable route.
 * **Linux:** download the `.AppImage` (x64 or arm64), make it executable and run it — no install needed.
-  Debian/Ubuntu users can instead install the `.deb`: `sudo apt install ./carol-and-mina-desktop-pets_2.0.2_amd64.deb`
+  Debian/Ubuntu users can instead install the `.deb`: `sudo apt install ./carol-and-mina-desktop-pets_3.0.0_amd64.deb`
   ```bash
-  chmod +x "Carol and Mina-2.0.2.AppImage"
-  ./"Carol and Mina-2.0.2.AppImage"
+  chmod +x "Carol and Mina-3.0.0.AppImage"
+  ./"Carol and Mina-3.0.0.AppImage"
   ```
   Or right-click the file → Properties → Permissions → *Allow executing file as program*, then double-click it.
   To start it automatically at login, right-click the tray icon → *Start automatically when I log in*

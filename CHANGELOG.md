@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.0.0
+
+- **Add cats by breed** — 8 new breeds join Carol and Mina: Russian Blue,
+  Abyssinian, American Shorthair, Birman, Bombay, British Longhair,
+  British Shorthair and Burmese. Each has her own 32-sprite set, bio,
+  favourite toy and personality traits (energy, vocality, sociability, size)
+  that actually change behaviour: an Abyssinian zooms more, a Burmese talks
+  more, a British Shorthair naps more, a British Longhair is bigger.
+- **Cat profiles** — up to 12 cats: add, rename, enable/disable, reorder or
+  delete profiles. Carol and Mina keep their names, settings and care stats.
+- **Settings window + shorter menu** — the tray/menu-bar menu is now short
+  (care cards, Add a cat, Feed, Play, Settings, Hide, updates, Quit); size,
+  sounds, language, quiet hours, accessories, cursor chasing, display,
+  battery and start-at-login moved into a proper Settings window with a
+  searchable breed gallery and animated preview.
+- **Movable fixed objects** — drag the food bowl, water fountain, cardboard
+  box or scratching post anywhere, even onto a higher line (like a window
+  edge): the cats run underneath and jump up onto the object's line to eat,
+  drink, sit in the box or scratch. A cat inside the box rides along.
+
 ## 2.0.2
 
 - **Upgrade takeover** — launching a newer build while an older one is

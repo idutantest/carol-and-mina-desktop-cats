@@ -12,7 +12,7 @@ const ctx = canvas.getContext('2d');
 
 let APP_VERSION = '';
 let L = { w: innerWidth, h: innerHeight, wa: { x: 0, y: 0, w: innerWidth, h: innerHeight }, dpr: 1 };
-let S = { cats: ['carol', 'mina'], size: 1, chase: 'sometimes', battery: true, sound: 'quiet', lang: 'en', quiet: 'off', accessory: 'none', names: { carol: 'Carol', mina: 'Mina' }, phrases: [] };
+let S = { cats: ['carol', 'mina'], profiles: [{ uid: 'carol', breed: 'carol', name: 'Carol', enabled: true }, { uid: 'mina', breed: 'mina', name: 'Mina', enabled: true }], size: 1, chase: 'sometimes', battery: true, sound: 'quiet', lang: 'en', quiet: 'off', accessory: 'none', names: { carol: 'Carol', mina: 'Mina' }, phrases: [] };
 const cursor = { x: -9999, y: -9999, px: -9999, py: -9999, speed: 0, still: 0, inside: false };
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -40,8 +40,38 @@ for (const cat of Object.keys(META)) {
 
 // ---------------- world ----------------
 const world = { cats: [], ball: null, particles: [], bowl: null, treats: [], laser: null, feather: null, water: null, box: null, scratch: null, game: null };
-const id2name = id => (S.names && S.names[id]) || ({ carol: 'Carol', mina: 'Mina' })[id] || id;
+const BREEDS = Array.isArray(window.PET_BREEDS) ? window.PET_BREEDS : [];
+const DEFAULT_TRAITS = { energy: 1, vocal: 1, social: 1, size: 1 };
+function normaliseTraits(traits) {
+  const out = { ...DEFAULT_TRAITS };
+  for (const k of Object.keys(DEFAULT_TRAITS)) {
+    const v = Number(traits && traits[k]);
+    if (Number.isFinite(v) && v > 0) out[k] = clamp(v, 0.5, 1.5);
+  }
+  return out;
+}
+function breedOf(breedId) {
+  const found = BREEDS.find(b => b && b.id === breedId);
+  if (found) return { ...found, traits: normaliseTraits(found.traits) };
+  return { id: breedId || 'carol', nameEn: breedId || 'Carol', nameRo: breedId || 'Carol', traits: { ...DEFAULT_TRAITS } };
+}
+function profilesList() {
+  if (Array.isArray(S.profiles) && S.profiles.length) {
+    return S.profiles.filter(p => p && p.uid).map(p => ({ ...p, breed: p.breed || p.uid, enabled: p.enabled !== false }));
+  }
+  const legacy = Array.isArray(S.cats) && S.cats.length ? S.cats : ['carol', 'mina'];
+  return legacy.map(id => ({ uid: id, breed: id, name: S.names && S.names[id], enabled: true }));
+}
+const profileOf = uid => profilesList().find(p => p.uid === uid) || null;
+function id2name(uid) {
+  const profile = profileOf(uid);
+  if (profile && typeof profile.name === 'string' && profile.name.trim()) return profile.name.trim();
+  if (S.names && S.names[uid]) return S.names[uid];
+  const breed = breedOf(profile ? profile.breed : uid);
+  return breed.nameEn || uid;
+}
 const floorY = () => L.wa.y + L.wa.h;
+const objY = o => (o && o.y != null ? o.y : floorY()); // fixed objects can sit on their own line, not only the floor
 const minX = () => L.wa.x + 30 * S.size;
 const maxX = () => L.wa.x + L.wa.w - 30 * S.size;
 const G = 2200; // px/s^2 (scaled by size below)
@@ -105,7 +135,7 @@ const RO = {
   'in the box': 'în cutie', 'scratching': 'își ascute ghearele', 'playing the treat game': 'joacă jocul deliciilor',
   'quiet hours': 'ore de liniște', 'Today': 'Azi', 'Version': 'Versiunea', 'zoomies': 'fugi nebune', 'naps': 'somnuri', 'pets': 'mângâieri',
   'treats caught': 'delicii prinse', 'games': 'jocuri', 'best score': 'scor maxim',
-  'Name': 'Nume', 'Save name': 'Salvează numele', 'Your phrase': 'Fraza ta', 'Add phrase': 'Adaugă fraza', 'Clear phrases': 'Șterge frazele',
+  'Name': 'Nume', 'Save name': 'Salvează numele', 'Breed': 'Rasă', 'Energy': 'Energie', 'Vocal': 'Vocalitate', 'Social': 'Sociabilitate', 'Size': 'Mărime', 'Your phrase': 'Fraza ta', 'Add phrase': 'Adaugă fraza', 'Clear phrases': 'Șterge frazele',
   'Favourite toy': 'Jucăria preferată', 'Living on your desktop for': 'Locuiește pe desktopul tău de', 'day': 'zi', 'days': 'zile',
   'Score': 'Scor',
 };
@@ -263,15 +293,22 @@ const FAV_I18N = {
 
 // ---------------- Cat ----------------
 class Cat {
-  constructor(id, i) {
-    this.id = id; this.meta = META[id]; this.i = i;
+  constructor(profile, i) {
+    if (typeof profile === 'string') profile = { uid: profile, breed: profile, enabled: true };
+    this.profile = profile || { uid: 'carol', breed: 'carol', enabled: true };
+    this.id = this.profile.uid;
+    this.breed = this.profile.breed || this.id;
+    this.breedData = breedOf(this.breed);
+    this.traits = this.breedData.traits;
+    this.meta = META[this.breed] || META.carol;
+    this.i = i;
     this.x = 0; this.y = 0; this.vx = 0; this.vy = 0; this.dir = 1; this.lift = 0;
     this.cur = { name: 'idle', seq: [0], fps: 1, t: 0, loop: true };
     this.angle = 0; this.angV = 0; this.held = false; this.perched = false; this.sleeping = false;
     this.prio = 0; this.dt = 0.016; this.clicks = []; this.hover = 0; this.flip = false;
     this.next = null; this.lastSleep = performance.now(); this.hoverHeart = 0;
-    this.scale = S.size;
-    this.st = careFor(id); this.act = ''; this.mewT = rnd(20, 60);
+    this.scale = this.s;
+    this.st = careFor(this.id); this.act = ''; this.mewT = rnd(20, 60) / this.traits.vocal;
   }
   get name() { return id2name(this.id); }
   bump(k, v) { this.st[k] = clamp(this.st[k] + v, 0, 100); saveStore(); }
@@ -299,17 +336,17 @@ class Cat {
     // hungry or lonely cats say so now and then
     this.mewT -= dt;
     if (this.mewT < 0 && !this.sleeping && !this.held) {
-      this.mewT = rnd(45, 110);
+      this.mewT = rnd(45, 110) / this.traits.vocal;
       if (st.food < 10) say(this, pick(['MRRROW! (food!)', 'maowww...']));
       else if (st.food < 25) say(this, pick(['mew? (food)', 'feed me!', 'meow...']));
       else if (st.water < 25) say(this, pick(['mew? (water)', 'thirsty...']));
       else if (st.happy < 30) say(this, pick(['mrrp?', 'pet me?', 'meow!']));
       else if (S.phrases && S.phrases.length && Math.random() < 0.25) say(this, pick(S.phrases)); // the user's own lines
-      else if (Math.random() < 0.3) say(this, pick(['meow', 'mew', 'mrrp?', 'meow!']));
+      else if (Math.random() < clamp(0.3 * this.traits.vocal, 0.05, 0.75)) say(this, pick(['meow', 'mew', 'mrrp?', 'meow!']));
     }
     saveStore();
   }
-  get s() { return S.size; }
+  get s() { return clamp(Number(S.size) || 1, 0.25, 3) * this.traits.size; }
   get k() { return this.meta.k || 1; } // artwork px -> screen px at size 1
   get w() { return this.meta.cw * this.s * this.k; }
   get h() { return this.meta.ch * this.s * this.k; }
@@ -441,6 +478,19 @@ class Cat {
     }
     this.perched = false; this.y = floorY();
   }
+  // Run to (tx, ty): if the target is on a higher line (e.g. a bowl/box/post the
+  // user dragged up), run underneath first, then jump up onto that line.
+  *goToLine(tx, ty, speed = 300) {
+    tx = clamp(tx, minX(), maxX());
+    if (Math.abs(this.y - ty) < 4) { yield* this.runTo(tx, speed); yield* this.stopRun(); this.y = ty; return; }
+    if (this.y < floorY() - 4) yield* this.comeDown();
+    if (ty >= floorY() - 4) { yield* this.runTo(tx, speed); yield* this.stopRun(); this.y = floorY(); this.perched = false; return; }
+    const side = this.x <= tx ? -1 : 1;
+    yield* this.runTo(clamp(tx + side * 90 * this.s, minX(), maxX()), speed); yield* this.stopRun();
+    this.setDir(-side);
+    yield* this.jumpTo(tx, ty, 55, { crouch: 0.18 });
+    this.perched = true;
+  }
   *perch(sec) {
     this.perched = true; const end = sec;
     let t = 0;
@@ -546,7 +596,7 @@ class Cat {
   *reactToBuddy(from) {
     if (this.sleeping) { this.sleeping = false; }
     this.setDir(sgn(from.x - this.x)); yield* this.look();
-    if (Math.random() < 0.55) { // tag - you're it
+    if (Math.random() < clamp(0.55 * this.traits.energy, 0.1, 0.9)) { // tag - you're it
       const tx = clamp(this.x - sgn(from.x - this.x) * rnd(300, 500) * this.s, minX(), maxX());
       yield* this.runTo(tx, 290); yield* this.stopRun();
       this.setDir(sgn(from.x - this.x)); yield* this.look();
@@ -556,12 +606,13 @@ class Cat {
   // ---- cardboard box & scratching post ----
   *useBox(box) {
     this.act = 'in the box';
-    yield* this.runTo(clamp(box.x, minX(), maxX()), 300); yield* this.stopRun();
-    if (world.box !== box) return;
-    this.x = box.x; this.setDir(1); box.cat = this;
+    yield* this.goToLine(box.x, objY(box));
+    if (world.box !== box) { if (this.y < floorY() - 4) yield* this.comeDown(); return; }
+    this.x = box.x; this.y = objY(box); this.setDir(1); box.cat = this;
     say(this, pick(['prrr', 'mrrp?']));
     let t = 0;
     while (world.box === box && performance.now() < box.until && t < 25) {
+      this.x = box.x; this.y = objY(box); // rides along if the user moves the box
       this.setAnim('sit', [0, 1, 2, 3], 1.4, true); // head poking out, looking around
       yield; t += this.dt;
       if (Math.random() < 0.004) addParticle('heart', this.x + rnd(-14, 14) * this.s, this.y - this.h * 0.75);
@@ -569,24 +620,27 @@ class Cat {
     if (box.cat === this) box.cat = null;
     if (world.box === box) world.box = null;
     this.bump('happy', 8);
+    this.perched = false;
     yield* this.jumpTo(clamp(this.x + rnd(-90, 90) * this.s, minX(), maxX()), floorY(), 45, { crouch: 0.1 });
     yield* this.groom();
   }
   *useScratch(post) {
     this.act = 'scratching';
     const side = this.x < post.x ? -1 : 1;
-    yield* this.runTo(clamp(post.x + side * 52 * this.s, minX(), maxX()), 300); yield* this.stopRun();
-    if (world.scratch !== post) return;
+    yield* this.goToLine(post.x + side * 52 * this.s, objY(post));
+    if (world.scratch !== post) { if (this.y < floorY() - 4) yield* this.comeDown(); return; }
     this.setDir(-side);
     let t = 0;
     while (world.scratch === post && performance.now() < post.until && t < 18) {
       yield* this.playOnce('stretch', [1, 2, 3, 4, 3, 2], 5); // paws up the post
       yield* this.playOnce('play', [1, 2, 3, 2], 7);
       t += 2.2;
-      if (Math.random() < 0.6) spawnDust(post.x, floorY() - 30 * this.s, this.s * 0.7);
+      if (Math.random() < 0.6) spawnDust(post.x, objY(post) - 30 * this.s, this.s * 0.7);
+      this.x = clamp(post.x + side * 52 * this.s, minX(), maxX()); this.y = objY(post);
     }
     if (world.scratch === post) world.scratch = null;
     this.bump('happy', 6);
+    if (this.y < floorY() - 4) yield* this.comeDown();
     yield* this.groom();
   }
   // ---- new behaviours: roaming, zoomies, cursor watching, toys, food ----
@@ -666,19 +720,22 @@ class Cat {
     this.act = water ? 'going for a drink' : 'running to dinner';
     const side = bowl.users.indexOf(this) === 1 ? 1 : -1;
     const tx = clamp(bowl.x + side * 62 * this.s, minX(), maxX());
-    yield* this.runTo(tx, 300); yield* this.stopRun();
+    yield* this.goToLine(tx, objY(bowl));
     this.setDir(sgn(bowl.x - this.x) || this.dir);
     this.act = water ? 'lapping water' : 'munching';
     let t = 0;
     while (world[key] === bowl && bowl.food > 0 && this.st[stat] < 99 && t < 14) {
+      this.x = clamp(bowl.x + side * 62 * this.s, minX(), maxX()); this.y = objY(bowl); // follows if the bowl is moved
+      this.setDir(sgn(bowl.x - this.x) || this.dir);
       this.setAnim('stretch', [1, 2, 1, 2, 3, 2], 4, true);
       const bite = this.dt * 9; bowl.food -= bite; this.bump(stat, bite * 1.4); t += this.dt;
-      if (!water && Math.random() < 0.03) addParticle('crumb', bowl.x + rnd(-10, 10) * this.s, floorY() - 10 * this.s);
+      if (!water && Math.random() < 0.03) addParticle('crumb', bowl.x + rnd(-10, 10) * this.s, objY(bowl) - 10 * this.s);
       yield;
     }
     bowl.users = bowl.users.filter(c => c !== this); if (!water) this.st.meals++;
     this.bump('happy', 6); addParticle('heart', this.x, this.y - this.h * 0.8);
     if (bowl.food <= 0 && world[key] === bowl) bowl.emptyT = 0;
+    if (this.y < floorY() - 4) yield* this.comeDown();
     yield* this.groom();
   }
   *getTreat(tr) {
@@ -839,16 +896,23 @@ class Cat {
     if (this.perched || this.y < floorY() - 4) { yield* this.perch(rnd(40, 100)); return; }
     this.y = floorY(); this.perched = false;
     const awake = (performance.now() - this.lastSleep) / 1000;
-    const buddy = world.cats.find(c => c !== this && !c.held);
+    const buddyCandidates = world.cats.filter(c => c !== this && !c.held);
+    let buddy = null;
+    if (buddyCandidates.length) { // prefer sociable buddies when several cats are around
+      let totalSocial = 0; for (const c of buddyCandidates) totalSocial += c.traits.social;
+      let pickAt = Math.random() * totalSocial;
+      buddy = buddyCandidates.find(c => (pickAt -= c.traits.social) <= 0) || buddyCandidates[0];
+    }
     const ball = world.ball;
     const st = this.st, bowl = world.bowl;
     const lively = st.energy > 60 ? 1.6 : st.energy < 25 ? 0.3 : 1;
+    const energyTrait = this.traits.energy, socialTrait = this.traits.social;
     const w = {
-      idle: 14, walk: 20, run: 16 * lively, roam: 12 * lively, zoom: 3 * lively, look: 6, groom: 9, stretch: 5, hop: 6 * lively,
-      sleep: (awake > 90 ? 18 : 3) + (st.energy < 25 ? 40 : 0), chase: S.chase === 'often' ? 14 : S.chase === 'sometimes' ? 4 : 0,
+      idle: 14, walk: 20, run: 16 * lively * energyTrait, roam: 12 * lively * energyTrait, zoom: 3 * lively * energyTrait, look: 6, groom: 9, stretch: 5, hop: 6 * lively * energyTrait,
+      sleep: ((awake > 90 ? 18 : 3) + (st.energy < 25 ? 40 : 0)) / energyTrait, chase: S.chase === 'often' ? 14 : S.chase === 'sometimes' ? 4 : 0,
       watch: cursor.inside ? (st.happy < 40 ? 14 : 7) : 0,
-      buddy: buddy ? 6 : 0, ball: ball ? 60 : 0,
-      social: buddy && !buddy.sleeping && buddy.prio === 0 && buddy.y >= floorY() - 4 ? 16 : 0,
+      buddy: buddy ? 6 * socialTrait : 0, ball: ball ? 60 : 0,
+      social: buddy && !buddy.sleeping && buddy.prio === 0 && buddy.y >= floorY() - 4 ? 16 * socialTrait : 0,
       eat: bowl && bowl.food > 0 && st.food < 85 ? 70 : 0,
       drink: world.water && world.water.food > 0 && st.water < 85 ? 70 : 0,
     };
@@ -868,12 +932,12 @@ class Cat {
       case 'run': {
         this.act = 'running around'; const tx = rx();
         // a running cat is contagious: the other one may give chase
-        if (buddy && !buddy.sleeping && buddy.prio === 0 && Math.random() < 0.35) buddy.interrupt(function* () { yield* this.zoomies(rnd(3, 5), self); }, 1);
+        if (buddy && !buddy.sleeping && buddy.prio === 0 && Math.random() < clamp(0.35 * buddy.traits.energy, 0.05, 0.8)) buddy.interrupt(function* () { yield* this.zoomies(rnd(3, 5), self); }, 1);
         yield* this.runTo(tx, rnd(240, 320)); yield* this.stopRun(); break;
       }
       case 'roam': yield* this.roam(); break;
       case 'zoom':
-        if (buddy && !buddy.sleeping && buddy.prio === 0) buddy.interrupt(function* () { yield* this.wait(0.4); yield* this.zoomies(rnd(5, 9), self); }, 1);
+        if (buddy && !buddy.sleeping && buddy.prio === 0 && Math.random() < clamp(0.8 * buddy.traits.energy, 0.1, 0.95)) buddy.interrupt(function* () { yield* this.wait(0.4); yield* this.zoomies(rnd(5, 9), self); }, 1);
         yield* this.zoomies(); break;
       case 'watch': yield* this.watchCursor(); break;
       case 'eat': if (!bowl.users.includes(this)) bowl.users.push(this); yield* this.eatFrom(bowl); break;
@@ -887,7 +951,10 @@ class Cat {
       case 'buddy': yield* this.visitBuddy(buddy); break;
       case 'social': {
         const tired = st.energy < 45 && buddy.st.energy < 60;
-        const g = tired ? pick(['cuddle', 'cuddle', 'groom']) : pick(['fight', 'fight', 'tag', 'tag', 'groom']);
+        const games = tired ? ['cuddle', 'cuddle', 'groom'] : ['fight', 'fight', 'tag', 'tag', 'groom'];
+        if (!tired && energyTrait > 1.1) games.push('fight', 'tag');
+        if (socialTrait > 1.15) games.push('groom', 'cuddle');
+        const g = pick(games);
         if (g === 'fight') yield* this.playFight(buddy); else if (g === 'tag') yield* this.tagGame(buddy);
         else if (g === 'groom') yield* this.groomBuddy(buddy); else yield* this.cuddleNap(buddy);
         break;
@@ -924,7 +991,7 @@ class Cat {
   *placed() { this.setAnim('jump', [4], 1, true); yield* this.wait(0.35); yield* this.perch(rnd(60, 140)); }
   // hit test in screen coords
   hit(px, py) {
-    const f = this.frameIndex(); const fr = SPR[this.id][this.cur.name][f]; if (!fr) return false;
+    const f = this.frameIndex(); const fr = (SPR[this.breed] || SPR.carol)[this.cur.name][f]; if (!fr) return false;
     const cw = this.meta.cw, ch = this.meta.ch;
     const sk = this.s * this.k;
     let lx = (px - (this.x - this.w / 2)) / sk, ly = (py - (this.y - this.h + 2 * this.s)) / sk;
@@ -938,7 +1005,7 @@ class Cat {
     return false;
   }
   draw() {
-    const f = this.frameIndex(); const fr = SPR[this.id][this.cur.name][f]; if (!fr || !fr.img.complete) return null;
+    const f = this.frameIndex(); const fr = (SPR[this.breed] || SPR.carol)[this.cur.name][f]; if (!fr || !fr.img.complete) return null;
     const s = this.s, dpr = L.dpr; const w = this.w, h = this.h;
     const gx = this.x, gy = this.y;
     // soft shadow on the ground line
@@ -1066,7 +1133,7 @@ function battHTML(v, charging) {
 
 // ---------------- sounds (synthesised with Web Audio, no sound files) ----------------
 // A meow is a buzzy voice whose pitch rises then falls, shaped by two moving "mouth" formants: mi-a-ow.
-const VOICE = { carol: 1.0, mina: 1.18 }; // Mina is a little higher pitched
+const voiceRate = cat => clamp(0.9 + 0.2 * ((cat && cat.traits && cat.traits.vocal) || 1), 0.8, 1.25); // chattier breeds sound a little higher
 let AC = null, master = null;
 function audioOn() {
   const vol = (S.sound === 'off' || quietNow()) ? 0 : S.sound === 'normal' ? 0.7 : 0.35;
@@ -1082,7 +1149,7 @@ function noise() {
 }
 function pan(x) { const p = AC.createStereoPanner ? AC.createStereoPanner() : null; if (p) { p.pan.value = clamp((x / Math.max(1, L.w)) * 2 - 1, -0.8, 0.8); p.connect(master); } return p || master; }
 function vocal(cat, { dur = 0.6, f = [520, 760, 430], f1 = [500, 950, 520], f2 = [1900, 1500, 1050], trill = 0, gain = 0.5, at = 0, vibDepth = 9 }) {
-  const t0 = AC.currentTime + 0.01 + at, k = VOICE[cat.id] || 1, out = pan(cat.x);
+  const t0 = AC.currentTime + 0.01 + at, k = voiceRate(cat), out = pan(cat.x);
   const src = AC.createOscillator(); src.type = 'sawtooth';
   const vib = AC.createOscillator(); vib.frequency.value = 6 + Math.random() * 2; const vg = AC.createGain(); vg.gain.value = vibDepth * k; vib.connect(vg); vg.connect(src.frequency);
   const pts = (param, arr, mul = 1) => { param.setValueAtTime(arr[0] * mul, t0); param.linearRampToValueAtTime(arr[1] * mul, t0 + dur * 0.35); param.linearRampToValueAtTime(arr[2] * mul, t0 + dur); };
@@ -1100,17 +1167,17 @@ function purrSound(cat, dur = 2) {
   const t0 = AC.currentTime + 0.01, out = pan(cat.x);
   const n = noise(); const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380;
   const env = AC.createGain(); env.gain.value = 0;
-  const lfo = AC.createOscillator(); lfo.frequency.value = 24 + (VOICE[cat.id] || 1) * 2; const lg = AC.createGain(); lg.gain.value = 0.35; lfo.connect(lg); lg.connect(env.gain);
+  const lfo = AC.createOscillator(); lfo.frequency.value = 24 + (voiceRate(cat)) * 2; const lg = AC.createGain(); lg.gain.value = 0.35; lfo.connect(lg); lg.connect(env.gain);
   const fade = AC.createGain(); fade.gain.setValueAtTime(0.0001, t0); fade.gain.exponentialRampToValueAtTime(1, t0 + 0.3); fade.gain.setValueAtTime(1, t0 + dur - 0.4); fade.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   const boost = AC.createGain(); boost.gain.value = 4; n.connect(lp); lp.connect(boost); boost.connect(env); env.connect(fade); fade.connect(out);
   n.start(t0); lfo.start(t0); n.stop(t0 + dur + 0.05); lfo.stop(t0 + dur + 0.05);
 }
 function chatterSound(cat) { // the "ek-ek-ek" cats make at birds (or red dots)
-  const k = VOICE[cat.id] || 1, n = 4 + Math.floor(Math.random() * 4);
+  const k = voiceRate(cat), n = 4 + Math.floor(Math.random() * 4);
   for (let i = 0; i < n; i++) { vocal(cat, { dur: 0.07, f: [900, 1000, 850], f1: [900, 1200, 900], f2: [2400, 2500, 2300], gain: 0.3, at: i * rnd(0.085, 0.11) }); }
 }
 function growlSound(cat) {
-  const t0 = AC.currentTime + 0.01, out = pan(cat.x), dur = 0.9, k = VOICE[cat.id] || 1;
+  const t0 = AC.currentTime + 0.01, out = pan(cat.x), dur = 0.9, k = voiceRate(cat);
   const o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(110 * k, t0); o.frequency.linearRampToValueAtTime(140 * k, t0 + dur);
   const am = AC.createOscillator(); am.frequency.value = 32; const ag = AC.createGain(); ag.gain.value = 0.4;
   const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700;
@@ -1126,7 +1193,7 @@ function hissSound(cat) {
 }
 // Real recordings (Wikimedia Commons, see assets/sounds/CREDITS.md). Each kind has a few takes so it never sounds
 // like the same clip on repeat; Mina plays them a little higher (she's the smaller voice). Anything without a recording,
-// or a clip that hasn't loaded yet, falls back to the synthesised voice below.
+// or a clip that hasn't loaded yet, falls back to the synthesised voice below. Playback pitch follows the breed's vocal trait.
 const CLIPS = {
   meow: ['meow1', 'meow2', 'meow3', 'meow4', 'meow5', 'meow6', 'meow7', 'meow8', 'meow9', 'meow10', 'meow11', 'meow12'],
   mew: ['mew1', 'mew2', 'mew3', 'mew4', 'meow12', 'meow4'],
@@ -1149,7 +1216,7 @@ function playClip(cat, kind, opts = {}) {
   let name = pick(list); if (list.length > 1 && name === lastClip[kind]) name = pick(list.filter(n => n !== lastClip[kind])); lastClip[kind] = name;
   const buf = clipBuf[name], t0 = AC.currentTime + 0.01 + (opts.at || 0);
   const src = AC.createBufferSource(); src.buffer = buf;
-  src.playbackRate.value = (cat.id === 'mina' ? 1.1 : 0.97) * rnd(0.95, 1.05) * (opts.rate || 1); // small natural variation
+  src.playbackRate.value = voiceRate(cat) * rnd(0.95, 1.05) * (opts.rate || 1); // breed voice + small natural variation
   const g = AC.createGain(); const vol = (CLIP_GAIN[kind] || 1) * (opts.gain || 1); g.gain.value = vol;
   src.connect(g); g.connect(pan(cat.x));
   if (opts.dur && opts.dur < buf.duration) { g.gain.setValueAtTime(vol, t0 + opts.dur - 0.35); g.gain.linearRampToValueAtTime(0.0001, t0 + opts.dur); src.start(t0, 0, opts.dur + 0.05); }
@@ -1207,7 +1274,7 @@ function spawnBowl(kind = 'food') {
   const c = world.cats[0];
   const x = cursor.inside ? clamp(cursor.x, minX() + 60, maxX() - 60) : (c ? clamp(c.x + 160 * S.size, minX() + 60, maxX() - 60) : L.wa.x + L.wa.w / 2);
   let bx = x; if (other && Math.abs(other.x - bx) < 140 * S.size) bx = clamp(other.x + (other.x > (minX() + maxX()) / 2 ? -1 : 1) * 150 * S.size, minX() + 60, maxX() - 60);
-  const b = world[key] = { kind, x: bx, food: 100, users: [], emptyT: -1 };
+  const b = world[key] = { kind, x: bx, y: floorY(), food: 100, users: [], emptyT: -1 };
   world.cats.forEach((cat, i) => { if (!cat.held && !/dinner|drink|munching|lapping/.test(cat.act)) { b.users.push(cat); cat.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); if (this.sleeping) yield* this.wakeUp(); say(this, kind === 'water' ? (i ? 'slurp' : 'water!') : (i ? 'mew!' : 'dinner!')); if (i) yield* this.wait(0.4); yield* this.eatFrom(b); }, 2); } });
 }
 function dropTreat(forCat) {
@@ -1268,7 +1335,7 @@ function drawBowl(b, s) {
   ctx.restore(); return r;
 }
 function drawFoodBowl(b, s) {
-  const cx = b.x, bot = floorY() + 1, lvl = clamp(b.food / 100, 0, 1);
+  const cx = b.x, bot = objY(b) + 1, lvl = clamp(b.food / 100, 0, 1);
   const pT = bot - 11 * s, oy = bot - 36 * s, rx = 31 * s, ry = 10.5 * s; // pedestal top, opening centre, opening radii
   ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(cx, bot - 1, 24 * s, 3.6 * s, 0, 0, Math.PI * 2); ctx.fill(); // shadow
   const cream = (x0, x1) => { const g = ctx.createLinearGradient(x0, 0, x1, 0); g.addColorStop(0, '#d9cfbf'); g.addColorStop(0.3, '#f6f1e8'); g.addColorStop(0.55, '#efe8dc'); g.addColorStop(1, '#cfc4b2'); return g; };
@@ -1313,7 +1380,7 @@ function drawFoodBowl(b, s) {
   return { x: cx - rx - 8, y: oy - 30 * s, w: rx * 2 + 16, h: bot - oy + 34 * s };
 }
 function drawFountain(b, s) {
-  const cx = b.x, bot = floorY() + 1, lvl = clamp(b.food / 100, 0, 1), t = performance.now() / 1000;
+  const cx = b.x, bot = objY(b) + 1, lvl = clamp(b.food / 100, 0, 1), t = performance.now() / 1000;
   const W = 34 * s, top = bot - 34 * s, ry = 6 * s, baseH = 8 * s, rad = 9 * s;
   ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(cx, bot - 1, W * 1.02, 4 * s, 0, 0, Math.PI * 2); ctx.fill();
   const body = () => { ctx.beginPath(); ctx.moveTo(cx - W, top); ctx.lineTo(cx - W, bot - rad); ctx.quadraticCurveTo(cx - W, bot - 1, cx - W + rad, bot - 1); ctx.lineTo(cx + W - rad, bot - 1); ctx.quadraticCurveTo(cx + W, bot - 1, cx + W, bot - rad); ctx.lineTo(cx + W, top); ctx.ellipse(cx, top, W, ry, 0, 0, Math.PI, false); ctx.closePath(); };
@@ -1412,7 +1479,10 @@ function drawAccessory(c) {
     ctx.fillStyle = '#ff8fab'; ctx.beginPath(); ctx.arc(bx, by, 5 * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   } else if (a === 'collar') {
     const cy = c.y - c.h * 0.60;
-    ctx.strokeStyle = c.id === 'carol' ? '#c0392b' : '#e5537a'; ctx.lineWidth = 5 * s; ctx.lineCap = 'round';
+    const COLLARS = { carol: '#c0392b', mina: '#e5537a', 'russian-blue': '#2e6f8e', abyssinian: '#b85c1e', 'american-shorthair': '#38618c', birman: '#6d4c9f', bombay: '#d4a017', 'british-longhair': '#7a4a6b', 'british-shorthair': '#315c7a', burmese: '#8a4b2a' };
+    let collar = COLLARS[c.breed];
+    if (!collar) { let hash = 0; for (const ch of String(c.breed || c.id)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0; collar = `hsl(${hash % 360} 55% 42%)`; }
+    ctx.strokeStyle = collar; ctx.lineWidth = 5 * s; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.ellipse(hx - c.dir * 4 * s, cy, 20 * s, 9 * s, 0, Math.PI * 0.08, Math.PI * 0.92); ctx.stroke();
     ctx.fillStyle = '#f6c94b'; ctx.strokeStyle = '#9a7414'; ctx.lineWidth = 1.2 * s;
     ctx.beginPath(); ctx.arc(hx + c.dir * 6 * s, cy + 10 * s, 5.5 * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -1442,13 +1512,13 @@ function drawAccessory(c) {
 // ---------------- cardboard box, scratching post, treat game ----------------
 function spawnBox() {
   const x = cursor.inside ? clamp(cursor.x, minX() + 70, maxX() - 70) : clamp(L.wa.x + L.wa.w / 2 + rnd(-200, 200), minX() + 70, maxX() - 70);
-  const box = world.box = { x, until: performance.now() + 30000, cat: null };
+  const box = world.box = { x, y: floorY(), until: performance.now() + 30000, cat: null };
   const c = [...world.cats].filter(k => !k.held).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
   if (c) c.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); if (this.sleeping) yield* this.wakeUp(); yield* this.useBox(box); }, 2);
 }
 function spawnScratch() {
   const x = cursor.inside ? clamp(cursor.x, minX() + 70, maxX() - 70) : clamp(L.wa.x + L.wa.w / 2 + rnd(-200, 200), minX() + 70, maxX() - 70);
-  const post = world.scratch = { x, until: performance.now() + 25000 };
+  const post = world.scratch = { x, y: floorY(), until: performance.now() + 25000 };
   const c = [...world.cats].filter(k => !k.held).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
   if (c) c.interrupt(function* () { if (this.y < floorY() - 4) yield* this.comeDown(); if (this.sleeping) yield* this.wakeUp(); yield* this.useScratch(post); }, 2);
 }
@@ -1480,8 +1550,8 @@ function updateGame(dt) {
 }
 function drawBoxBack(dirty) { // box body behind the cat
   const b = world.box; if (!b) return;
-  const s = S.size, w = 104 * s, h = 52 * s, x = b.x - w / 2, y = floorY() - h;
-  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(b.x, floorY() + 1, w * 0.52, 4 * s, 0, 0, Math.PI * 2); ctx.fill();
+  const s = S.size, w = 104 * s, h = 52 * s, x = b.x - w / 2, y = objY(b) - h;
+  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(b.x, objY(b) + 1, w * 0.52, 4 * s, 0, 0, Math.PI * 2); ctx.fill();
   const g = ctx.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, '#a97c50'); g.addColorStop(0.5, '#c79a67'); g.addColorStop(1, '#9a6f45');
   ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
   ctx.fillStyle = '#8a6238'; ctx.fillRect(x, y, w, 7 * s); // dark inside rim
@@ -1494,7 +1564,7 @@ function drawBoxBack(dirty) { // box body behind the cat
 }
 function drawBoxFront(dirty) { // front panel over the cat's lower body: she sits IN the box
   const b = world.box; if (!b) return;
-  const s = S.size, w = 104 * s, h = 40 * s, x = b.x - w / 2, y = floorY() - h;
+  const s = S.size, w = 104 * s, h = 40 * s, x = b.x - w / 2, y = objY(b) - h;
   const g = ctx.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, '#b98a58'); g.addColorStop(0.5, '#d2a874'); g.addColorStop(1, '#a97c50');
   ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
   ctx.strokeStyle = 'rgba(90,60,30,.55)'; ctx.lineWidth = 1.4 * s; ctx.strokeRect(x, y, w, h);
@@ -1506,7 +1576,7 @@ function drawBoxFront(dirty) { // front panel over the cat's lower body: she sit
 }
 function drawScratch(dirty) {
   const p = world.scratch; if (!p) return;
-  const s = S.size, gy = floorY();
+  const s = S.size, gy = objY(p);
   ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(p.x, gy + 1, 34 * s, 4 * s, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#7a5a3a'; ctx.beginPath(); ctx.ellipse(p.x, gy - 3 * s, 32 * s, 7 * s, 0, 0, Math.PI * 2); ctx.fill(); // base
   const top = gy - 96 * s;
@@ -1558,17 +1628,41 @@ function drawToys(dirty) {
 
 // ---------------- cats management ----------------
 function syncCats() {
-  const want = S.cats;
-  world.cats = world.cats.filter(c => want.includes(c.id));
-  want.forEach((id, i) => {
-    if (world.cats.some(c => c.id === id)) return;
-    const c = new Cat(id, i);
+  const want = profilesList().filter(p => p.enabled);
+  const wantByUid = new Map(want.map((p, i) => [p.uid, { profile: p, i }]));
+  world.cats = world.cats.filter(c => {
+    const keep = wantByUid.has(c.id);
+    if (!keep) c.endScript();
+    return keep;
+  });
+  want.forEach((profile, i) => {
+    const existingIndex = world.cats.findIndex(c => c.id === profile.uid);
+    if (existingIndex >= 0) {
+      const existing = world.cats[existingIndex];
+      if (existing.breed === profile.breed) {
+        existing.profile = profile; existing.i = i;
+        return;
+      }
+      // Breed changed: recreate the cat in place, keeping its spot and care stats.
+      const replacement = new Cat(profile, i);
+      replacement.x = existing.x; replacement.y = existing.y;
+      replacement.setDir(existing.dir); replacement.flip = existing.flip;
+      replacement.perched = existing.perched; replacement.sleeping = existing.sleeping;
+      replacement.lastSleep = existing.lastSleep;
+      existing.endScript();
+      world.cats[existingIndex] = replacement;
+      if (card.cat === existing) card.cat = replacement;
+      return;
+    }
+    const c = new Cat(profile, i);
     const fromLeft = i % 2 === 0;
     c.x = fromLeft ? L.wa.x - 80 : L.wa.x + L.wa.w + 80; c.y = floorY(); c.setDir(fromLeft ? 1 : -1);
     c.run((function* () { yield* c.wait(i * 1.2); yield* c.moveTo(fromLeft ? L.wa.x + rnd(150, 400) : L.wa.x + L.wa.w - rnd(150, 400), 70, 'walk', 8); })(), 1);
     world.cats.push(c);
   });
-  world.cats.sort((a, b) => S.cats.indexOf(a.id) - S.cats.indexOf(b.id));
+  const order = new Map(want.map((p, i) => [p.uid, i]));
+  world.cats.sort((a, b) => order.get(a.id) - order.get(b.id));
+  for (const c of world.cats) c.i = order.get(c.id);
 }
 function targets(which) { return which === 'all' ? world.cats : world.cats.filter(c => c.id === which); }
 function doAction(cat, action) {
@@ -1638,10 +1732,18 @@ function renderCard() {
   const st = c.st; const days = Math.max(1, Math.round((Date.now() - st.since) / 864e5));
   let body;
   if (card.tab === 'me') {
-    const bio = (BIO_I18N[S.lang] || BIO)[c.id] || BIO[c.id] || '';
-    const fav = (FAV_I18N[S.lang] || FAV)[c.id] || FAV[c.id] || 'everything';
+    const breed = c.breedData || breedOf(c.breed);
+    const bio = S.lang === 'ro' ? (breed.bioRo || breed.bioEn || BIO_RO[c.breed] || '')
+      : ((BIO_I18N[S.lang] || {})[c.breed] || breed.bioEn || BIO[c.breed] || '');
+    const fav = S.lang === 'ro' ? (breed.favToyRo || breed.favToyEn || FAV_RO[c.breed] || 'totul')
+      : ((FAV_I18N[S.lang] || {})[c.breed] || breed.favToyEn || FAV[c.breed] || 'everything');
+    const breedName = S.lang === 'ro' ? (breed.nameRo || breed.nameEn || c.breed) : (breed.nameEn || c.breed);
+    const traitLine = [['Energy', c.traits.energy], ['Vocal', c.traits.vocal], ['Social', c.traits.social], ['Size', c.traits.size]]
+      .map(([label, v]) => { const pawsOn = clamp(Math.round((v - 0.6) / 0.7 * 5), 1, 5); return `${esc(tr(label))} ${'🐾'.repeat(pawsOn)}${'·'.repeat(5 - pawsOn)} ${Math.round(v * 100)}%`; }).join(' · ');
     const j = journal;
     body = `<div class="me"><p>${esc(bio)}</p>
+      <p>${esc(tr('Breed'))}: <b>${esc(breedName)}</b></p>
+      <p>${traitLine}</p>
       <p>${esc(tr('Favourite toy'))}: <b>${esc(fav)}</b></p>
       <p>Pets: <b>${st.pets}</b> · Treats: <b>${st.treats}</b> · Meals: <b>${st.meals}</b> · Pounces: <b>${st.hunts}</b></p>
       <p>${esc(tr('Living on your desktop for'))} <b>${days}</b> ${esc(tr(days > 1 ? 'days' : 'day'))}.</p>
@@ -1725,7 +1827,15 @@ cardEl.addEventListener('click', e => {
   if (a === 'prev' || a === 'next') { const i = world.cats.indexOf(c), n = world.cats.length; openCard(world.cats[(i + (a === 'next' ? 1 : n - 1)) % n]); return; }
   if (a === 'save-name') {
     const v = (document.getElementById('nm-in') || {}).value || '';
-    if (v.trim()) { S.names = { ...(S.names || {}), [c.id]: v.trim().slice(0, 16) }; api.setSettings({ names: { [c.id]: S.names[c.id] } }); renderCard(); }
+    if (v.trim()) {
+      const name = v.trim().slice(0, 16);
+      S.names = { ...(S.names || {}), [c.id]: name };
+      S.profiles = profilesList().map(p => p.uid === c.id ? { ...p, name } : p);
+      if (!S.profiles.some(p => p.uid === c.id)) S.profiles.push({ uid: c.id, breed: c.breed, name, enabled: true });
+      c.profile = S.profiles.find(p => p.uid === c.id) || c.profile;
+      api.setSettings({ profiles: S.profiles, names: { [c.id]: name } });
+      renderCard();
+    }
     return;
   }
   if (a === 'add-phrase') {
@@ -1744,11 +1854,26 @@ cardEl.addEventListener('click', e => {
 
 // ---------------- input ----------------
 let dragging = null, pending = null, interactiveNow = false, lastDown = null;
+let draggingToy = null, pendingToy = null;
+// The fixed objects (food bowl, water fountain, cardboard box, scratching post)
+// can be dragged along the floor to a new spot.
+function toyAt(x, y) {
+  const s = S.size;
+  if (world.scratch && Math.abs(x - world.scratch.x) < 34 * s && y > objY(world.scratch) - 104 * s && y < objY(world.scratch) + 6) return world.scratch;
+  if (world.box && Math.abs(x - world.box.x) < 58 * s && y > objY(world.box) - 72 * s && y < objY(world.box) + 6) return world.box;
+  for (const b of [world.bowl, world.water]) if (b && Math.abs(x - b.x) < 40 * s && y > objY(b) - 76 * s && y < objY(b) + 6) return b;
+  return null;
+}
 function setInteractive(v) { if (v !== interactiveNow) { interactiveNow = v; api.setInteractive(v); } }
 function catAt(x, y) { for (let i = world.cats.length - 1; i >= 0; i--) if (world.cats[i].hit(x, y)) return world.cats[i]; return null; }
 window.addEventListener('mousedown', e => {
-  if (e.button !== 0) return;
-  const c = catAt(e.clientX, e.clientY); if (!c) return;
+  if (e.button !== 0 || overCard(e.clientX, e.clientY)) return;
+  // Grabbing the front/lower part of a fixed object moves the object, even if a
+  // cat is sitting in/behind it; grabbing the cat herself (higher up) drags her.
+  const t0 = toyAt(e.clientX, e.clientY);
+  if (t0 && e.clientY > objY(t0) - 42 * S.size) { pendingToy = { toy: t0, x: e.clientX, y: e.clientY, dx: t0.x - e.clientX, dy: objY(t0) - e.clientY }; return; }
+  const c = catAt(e.clientX, e.clientY);
+  if (!c) { if (t0) pendingToy = { toy: t0, x: e.clientX, y: e.clientY, dx: t0.x - e.clientX, dy: objY(t0) - e.clientY }; return; }
   const now = performance.now();
   if (lastDown && lastDown.cat === c && now - lastDown.t < 380) { lastDown = null; pending = null; c.clicks = []; openCard(c); return; } // double-click
   lastDown = { cat: c, t: now };
@@ -1762,14 +1887,24 @@ window.addEventListener('mousemove', e => {
     setInteractive(true);
   }
   if (dragging) dragging.dragTo(e.clientX, e.clientY, performance.now());
+  if (pendingToy && !draggingToy && Math.hypot(e.clientX - pendingToy.x, e.clientY - pendingToy.y) > 5) { draggingToy = pendingToy; pendingToy = null; setInteractive(true); }
+  if (draggingToy) {
+    const t = draggingToy.toy;
+    t.x = clamp(e.clientX + draggingToy.dx, minX() + 40, maxX() - 40);
+    t.y = clamp(e.clientY + draggingToy.dy, L.wa.y + 130 * S.size, floorY()); // can be left on a higher line
+    if (t.until) t.until = Math.max(t.until, performance.now() + 30000); // moving it keeps it around
+    if (world.box === t && t.cat) { t.cat.x = t.x; t.cat.y = t.y; } // the cat rides along inside her box
+  }
 });
 window.addEventListener('mouseup', e => {
   if (e.button !== 0) return;
   if (dragging) { dragging.release(); dragging = null; }
   else if (pending) { onClick(pending.cat); }
   pending = null;
+  if (draggingToy) { spawnDust(draggingToy.toy.x, objY(draggingToy.toy), S.size * 0.8); draggingToy = null; }
+  pendingToy = null;
 });
-window.addEventListener('blur', () => { if (dragging) { dragging.release(); dragging = null; } pending = null; });
+window.addEventListener('blur', () => { if (dragging) { dragging.release(); dragging = null; } pending = null; draggingToy = null; pendingToy = null; });
 window.addEventListener('contextmenu', e => { e.preventDefault(); if (overCard(e.clientX, e.clientY)) return; const c = catAt(e.clientX, e.clientY); api.contextMenu(c ? c.id : null); });
 function onClick(c) {
   const now = performance.now(); c.clicks = c.clicks.filter(t => now - t < 2500); c.clicks.push(now);
@@ -1787,7 +1922,15 @@ function quietTransition() {
   }
   wasQuiet = q;
 }
-api.onSettings(s => { const sizeChanged = s.size !== S.size, langChanged = s.lang !== S.lang; S = s; if (langChanged && card.cat) renderCard(); if (sizeChanged) world.cats.forEach(c => { c.y = c.perched ? c.y : floorY(); }); syncCats(); quietTransition(); });
+api.onSettings(s => {
+  const sizeChanged = s.size !== S.size, langChanged = s.lang !== S.lang;
+  const profilesChanged = JSON.stringify(s.profiles || null) !== JSON.stringify(S.profiles || null) || JSON.stringify(s.names || null) !== JSON.stringify(S.names || null);
+  S = s;
+  if (sizeChanged) world.cats.forEach(c => { c.y = c.perched ? c.y : floorY(); });
+  syncCats();
+  if ((langChanged || profilesChanged) && card.cat) renderCard();
+  quietTransition();
+});
 api.onInit(d => { L = d.layout; S = d.settings; if (d.version) APP_VERSION = d.version; resize(); syncCats(); });
 api.onCmd(m => {
   if (m.cmd === 'action') doAction(m.cat, m.action);
@@ -1841,7 +1984,7 @@ function frame(now) {
   if ((frame.qT = (frame.qT || 0) + dt) > 20) { frame.qT = 0; quietTransition(); }
   if (card.cat) { if (!world.cats.includes(card.cat)) closeCard(); else if ((card.t += dt) > 0.4) { card.t = 0; refreshCard(); } }
   // click-through only when not over a cat
-  if (!dragging && !pending && !cardDrag) setInteractive(overCard(cursor.x, cursor.y) || world.cats.some(c => c.hit(cursor.x, cursor.y)));
+  if (!dragging && !pending && !cardDrag && !draggingToy && !pendingToy) setInteractive(overCard(cursor.x, cursor.y) || world.cats.some(c => c.hit(cursor.x, cursor.y)) || !!toyAt(cursor.x, cursor.y));
   // paint (dirty-rect clearing keeps a full-screen canvas cheap)
   for (const r of prevDirty) ctx.clearRect(Math.floor(r.x), Math.floor(r.y), Math.ceil(r.w) + 2, Math.ceil(r.h) + 2);
   const dirty = [];
@@ -1868,5 +2011,5 @@ async function renderSound(kind, id = 'carol') {
   [AC, master] = keep;
   const buf = await off.startRendering(); return Array.from(buf.getChannelData(0));
 }
-window.__pets = { renderSound, sound, clipBuf, world, doAction, openCard, closeCard, card, cursor, S: () => S, L: () => L, ready: () => ready, Cat, quietNow, accessoryNow, journal: () => journal, startGame, spawnBox, spawnScratch };
+window.__pets = { renderSound, sound, clipBuf, world, doAction, openCard, closeCard, card, cursor, S: () => S, L: () => L, ready: () => ready, Cat, quietNow, accessoryNow, journal: () => journal, startGame, spawnBox, spawnScratch, profiles: () => profilesList(), breeds: BREEDS, breedOf, profileOf, id2name, syncCats, toyAt };
 })();

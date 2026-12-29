@@ -57,7 +57,7 @@
   "name": "carol-and-mina-desktop-pets",
   "private": true,
   "productName": "Carol and Mina",
-  "version": "2.0.2",
+  "version": "3.0.0",
   "scripts": {
     "dist:linux": "electron-builder --linux AppImage deb --x64",
     "dist:mac": "electron-builder --mac dmg zip",

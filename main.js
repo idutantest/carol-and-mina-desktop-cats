@@ -67,8 +67,13 @@ function replacePreviousInstance() {
 replacePreviousInstance();
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
+const BREED_IDS = ['carol', 'mina', 'russian-blue', 'abyssinian', 'american-shorthair', 'birman', 'bombay', 'british-longhair', 'british-shorthair', 'burmese'];
 const DEFAULTS = {
   cats: ['carol', 'mina'],
+  profiles: [
+    { uid: 'carol', breed: 'carol', name: 'Carol', enabled: true },
+    { uid: 'mina', breed: 'mina', name: 'Mina', enabled: true },
+  ],
   size: 1,
   chase: 'sometimes', // often | sometimes | never
   displayId: null,
@@ -84,17 +89,73 @@ const DEFAULTS = {
 };
 let settings = { ...DEFAULTS };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+// Validate a profiles list from disk or IPC. Returns a clean copy, or null if invalid.
+function sanitizeProfiles(list) {
+  if (!Array.isArray(list) || !list.length || list.length > 12) return null;
+  const seen = new Set(), out = [];
+  for (const p of list) {
+    if (!p || typeof p !== 'object') return null;
+    const uid = typeof p.uid === 'string' ? p.uid : '';
+    if (!/^[a-z0-9-]{1,40}$/.test(uid) || seen.has(uid)) return null;
+    if (!BREED_IDS.includes(p.breed)) return null;
+    const name = typeof p.name === 'string' ? p.name.trim().slice(0, 16) : '';
+    if (!name) return null;
+    seen.add(uid);
+    out.push({ uid, breed: p.breed, name, enabled: !!p.enabled });
+  }
+  if (!out.some(p => p.enabled)) out[0].enabled = true; // at least one cat on screen
+  return out;
+}
+// Keep the legacy cats/names fields in step with profiles (older builds, renderer fallback).
+function syncLegacy() {
+  settings.cats = settings.profiles.filter(p => p.enabled).map(p => p.uid);
+  settings.names = {};
+  for (const p of settings.profiles) settings.names[p.uid] = p.name;
+}
 function loadSettings() {
-  try { const raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); settings = { ...DEFAULTS, ...raw, names: { ...DEFAULTS.names, ...(raw.names || {}) }, phrases: Array.isArray(raw.phrases) ? raw.phrases : [] }; } catch (e) { settings = { ...DEFAULTS }; }
+  try {
+    const raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
+    settings = { ...DEFAULTS, ...raw, names: { ...DEFAULTS.names, ...(raw.names || {}) }, phrases: Array.isArray(raw.phrases) ? raw.phrases : [] };
+    let profiles = sanitizeProfiles(raw.profiles);
+    if (!profiles) {
+      // Migrate from the legacy two-cat model (settings.cats + settings.names).
+      const enabled = Array.isArray(raw.cats) ? raw.cats : ['carol', 'mina'];
+      profiles = ['carol', 'mina'].map(id => ({
+        uid: id, breed: id,
+        name: (raw.names && typeof raw.names[id] === 'string' && raw.names[id].trim()) ? raw.names[id].trim().slice(0, 16) : (id === 'carol' ? 'Carol' : 'Mina'),
+        enabled: enabled.includes(id),
+      }));
+      profiles = sanitizeProfiles(profiles);
+    } else {
+      // Carol and Mina always exist as profiles (disabled if they were removed/hidden).
+      for (const id of ['carol', 'mina']) {
+        if (!profiles.some(p => p.uid === id)) {
+          profiles.push({ uid: id, breed: id, name: settings.names[id] || (id === 'carol' ? 'Carol' : 'Mina'), enabled: false });
+        }
+      }
+      while (profiles.length > 12) { // make room for Carol/Mina by dropping the last other profile
+        let i = profiles.length - 1;
+        while (i >= 0 && (profiles[i].uid === 'carol' || profiles[i].uid === 'mina')) i--;
+        if (i < 0) break;
+        profiles.splice(i, 1);
+      }
+      if (!profiles.some(p => p.enabled)) profiles[0].enabled = true;
+    }
+    settings.profiles = profiles;
+    syncLegacy();
+  } catch (e) { settings = { ...DEFAULTS, profiles: DEFAULTS.profiles.map(p => ({ ...p })) }; syncLegacy(); }
 }
 function saveSettings() {
   try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) { /* ignore */ }
 }
 
-let win = null, tray = null, curDisplay = null, pollTimer = null, topTimer = null;
+let win = null, settingsWin = null, tray = null, curDisplay = null, pollTimer = null, topTimer = null;
 let interactive = false;
 const NAMES = { carol: 'Carol', mina: 'Mina' };
-const nameOf = id => (settings.names && settings.names[id]) || NAMES[id] || id;
+const nameOf = id => {
+  const p = (settings.profiles || []).find(x => x.uid === id);
+  return (p && p.name) || (settings.names && settings.names[id]) || NAMES[id] || id;
+};
 
 // ---------- start at login ----------
 // Packaged app: the normal OS login item. Run from source (npm start / start-mac.command / start-windows.bat):
@@ -195,6 +256,38 @@ function sendInit() {
   win.webContents.send('init', { layout: layoutFor(curDisplay), settings, version: app.getVersion() });
 }
 
+function displayList() {
+  const primary = screen.getPrimaryDisplay();
+  return screen.getAllDisplays().map((d, i) => ({
+    id: d.id,
+    label: `Display ${i + 1} (${d.bounds.width}x${d.bounds.height})${d.id === primary.id ? ' — primary' : ''}`,
+  }));
+}
+function sendSettingsInit(section) {
+  if (!settingsWin || settingsWin.isDestroyed()) return;
+  settingsWin.webContents.send('init', { layout: null, settings, version: app.getVersion(), displays: displayList(), section: section || null });
+}
+function openSettings(section) {
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    settingsWin.show(); settingsWin.focus();
+    if (section) settingsWin.webContents.send('settings-section', section);
+    return;
+  }
+  settingsWin = new BrowserWindow({
+    width: 760, height: 640, minWidth: 560, minHeight: 480,
+    title: 'Carol & Mina — Settings',
+    backgroundColor: '#fbf3e2',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: true,
+    },
+  });
+  settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'));
+  settingsWin.webContents.on('did-finish-load', () => sendSettingsInit(section));
+  settingsWin.on('closed', () => { settingsWin = null; });
+}
+
 function repositionWindow() {
   if (!win) return;
   curDisplay = pickDisplay();
@@ -260,8 +353,10 @@ function checkForUpdates() {
 // ---------- menus ----------
 function sendCmd(msg) { if (win && !win.isDestroyed()) win.webContents.send('cmd', msg); }
 function applySettings(patch) {
-  settings = { ...settings, ...patch }; saveSettings();
+  settings = { ...settings, ...patch };
+  syncLegacy(); saveSettings();
   if (win && !win.isDestroyed()) win.webContents.send('settings', settings);
+  if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('settings', settings);
   if ('displayId' in patch) repositionWindow();
   if ('autostart' in patch) setAutostart(settings.autostart);
   rebuildTray();
@@ -311,6 +406,7 @@ const MENU_RO = {
   'Quiet hours': 'Ore de liniște', 'Night (22:00-08:00)': 'Noaptea (22:00-08:00)', 'Work hours (09:00-17:00)': 'Program de lucru (09:00-17:00)',
   'Accessories': 'Accesorii', 'None': 'Niciunul', 'Bow': 'Fundiță', 'Collar with bell': 'Zgardă cu clopoțel', 'Hat': 'Pălărie', 'Holiday (auto)': 'Sărbători (automat)',
   'Check for updates': 'Verifică actualizări',
+  'Settings…': 'Setări…', 'Add a cat…': 'Adaugă o pisică…', 'All cats': 'Toate pisicile',
 };
 const MENU_ES = {
   'Open care card': 'Abrir ficha', 'Pet / give love': 'Acariciar', 'Come here (to my cursor)': 'Ven aquí (a mi cursor)', 'Follow me around': 'Sígueme',
@@ -328,6 +424,7 @@ const MENU_ES = {
   'Accessories': 'Accesorios', 'None': 'Ninguno', 'Bow': 'Lazo', 'Collar with bell': 'Collar con cascabel', 'Hat': 'Sombrero', 'Holiday (auto)': 'Fiestas (auto)',
   'Show energy battery': 'Mostrar batería de energía', 'Display': 'Pantalla', 'Start automatically when I log in': 'Iniciar al iniciar sesión',
   'Check for updates': 'Buscar actualizaciones', 'Quit': 'Salir',
+  'Settings…': 'Ajustes…', 'Add a cat…': 'Añadir una gata…', 'All cats': 'Todas las gatas',
 };
 const MENU_FR = {
   'Open care card': 'Ouvrir la fiche', 'Pet / give love': 'Caresser', 'Come here (to my cursor)': 'Viens ici (vers mon curseur)', 'Follow me around': 'Suis-moi',
@@ -345,6 +442,7 @@ const MENU_FR = {
   'Accessories': 'Accessoires', 'None': 'Aucun', 'Bow': 'Nœud', 'Collar with bell': 'Collier à clochette', 'Hat': 'Chapeau', 'Holiday (auto)': 'Fêtes (auto)',
   'Show energy battery': "Afficher la batterie d'énergie", 'Display': 'Écran', 'Start automatically when I log in': "Démarrer à l'ouverture de session",
   'Check for updates': 'Vérifier les mises à jour', 'Quit': 'Quitter',
+  'Settings…': 'Réglages…', 'Add a cat…': 'Ajouter une chatte…', 'All cats': 'Toutes les chattes',
 };
 const MENU_DE = {
   'Open care card': 'Pflegekarte öffnen', 'Pet / give love': 'Streicheln', 'Come here (to my cursor)': 'Komm her (zu meinem Cursor)', 'Follow me around': 'Folge mir',
@@ -362,6 +460,7 @@ const MENU_DE = {
   'Accessories': 'Accessoires', 'None': 'Keine', 'Bow': 'Schleife', 'Collar with bell': 'Halsband mit Glöckchen', 'Hat': 'Hut', 'Holiday (auto)': 'Feiertage (auto)',
   'Show energy battery': 'Energiebatterie anzeigen', 'Display': 'Bildschirm', 'Start automatically when I log in': 'Automatisch bei Anmeldung starten',
   'Check for updates': 'Nach Updates suchen', 'Quit': 'Beenden',
+  'Settings…': 'Einstellungen…', 'Add a cat…': 'Katze hinzufügen…', 'All cats': 'Alle Katzen',
 };
 const MENUS = { ro: MENU_RO, es: MENU_ES, fr: MENU_FR, de: MENU_DE };
 function trMenu(items, parent) {
@@ -389,89 +488,55 @@ function trMenu(items, parent) {
 }
 
 function buildMenu(catId) {
-  const has = c => settings.cats.includes(c);
-  const toggleCat = c => {
-    let cats = has(c) ? settings.cats.filter(x => x !== c) : [...settings.cats, c];
-    if (!cats.length) cats = [c];
-    applySettings({ cats });
-  };
-  const displays = screen.getAllDisplays();
   const tpl = [];
-  if (catId) {
-    tpl.push({ label: nameOf(catId), enabled: false }, ...catActions(catId), { type: 'separator' });
-    tpl.push({ label: 'Both cats', submenu: catActions(null) }, { type: 'separator' });
-  } else {
-    tpl.push({ label: 'Carol & Mina', enabled: false }, { label: 'Both cats', submenu: catActions(null) }, { type: 'separator' });
-  }
   const all = action => () => sendCmd({ cmd: 'action', cat: 'all', action });
-  if (!catId) tpl.push(...settings.cats.map(c => ({ label: `Care card: ${nameOf(c)}`, click: () => sendCmd({ cmd: 'action', cat: c, action: 'card' }) })), { type: 'separator' });
-  tpl.push(
-    { label: 'Feed', submenu: [
-      { label: 'Dinner bowl', click: all('dinner') },
-      { label: 'Water bowl', click: all('water') },
-      { label: 'Drop a treat', click: all('treat') },
-    ] },
-    { label: 'Play', submenu: [
-      { label: 'Toss a ball', click: all('ball') },
-      { label: 'Toy mouse', click: all('mouse') },
-      { label: 'Laser dot', click: all('laser') },
-      { label: 'Feather wand (follows your cursor)', click: all('feather') },
-      { label: 'Zoomies! (both cats)', click: all('zoomies') },
-      { label: 'Cardboard box', click: all('box') },
-      { label: 'Scratching post', click: all('scratch') },
-      { label: 'Treat-catching game (30s)', click: all('game') },
-    ] },
-    { label: 'Put the toys away', click: all('removeball') },
-    { type: 'separator' },
-    {
-      label: 'Cats', submenu: [
-        { label: nameOf('carol'), type: 'checkbox', checked: has('carol'), click: () => toggleCat('carol') },
-        { label: nameOf('mina'), type: 'checkbox', checked: has('mina'), click: () => toggleCat('mina') },
-      ],
-    },
-    {
-      label: 'Size', submenu: [['Small', 0.75], ['Normal', 1], ['Large', 1.5], ['Huge', 2]].map(([l, v]) => (
-        { label: l, type: 'radio', checked: settings.size === v, click: () => applySettings({ size: v }) })),
-    },
-    {
-      label: 'Sounds (meows & purrs)', submenu: [['Off', 'off'], ['Quiet', 'quiet'], ['Normal', 'normal']].map(([l, v]) => (
-        { label: l, type: 'radio', checked: (settings.sound || 'quiet') === v, click: () => applySettings({ sound: v }) })),
-    },
-    {
-      label: 'Language / Limbă', submenu: [['English', 'en'], ['Română', 'ro'], ['Español', 'es'], ['Français', 'fr'], ['Deutsch', 'de']].map(([l, v]) => (
-        { label: l, type: 'radio', checked: (settings.lang || 'en') === v, click: () => applySettings({ lang: v }) })),
-    },
-    {
-      label: 'Quiet hours', submenu: [['Off', 'off'], ['Night (22:00-08:00)', 'night'], ['Work hours (09:00-17:00)', 'work']].map(([l, v]) => (
-        { label: l, type: 'radio', checked: (settings.quiet || 'off') === v, click: () => applySettings({ quiet: v }) })),
-    },
-    {
-      label: 'Accessories', submenu: [['None', 'none'], ['Bow', 'bow'], ['Collar with bell', 'collar'], ['Hat', 'hat'], ['Holiday (auto)', 'holiday']].map(([l, v]) => (
-        { label: l, type: 'radio', checked: (settings.accessory || 'none') === v, click: () => applySettings({ accessory: v }) })),
-    },
-    { label: 'Show energy battery', type: 'checkbox', checked: settings.battery !== false, click: m => applySettings({ battery: m.checked }) },
-    {
-      label: 'Cursor chasing', submenu: [['Often', 'often'], ['Sometimes', 'sometimes'], ['Never', 'never']].map(([l, v]) => (
-        { label: l, type: 'radio', checked: settings.chase === v, click: () => applySettings({ chase: v }) })),
-    },
-  );
-  if (displays.length > 1) {
-    tpl.push({
-      label: 'Display', submenu: displays.map((d, i) => ({
-        label: `Display ${i + 1} (${d.bounds.width}x${d.bounds.height})`, type: 'radio',
-        checked: d.id === curDisplay.id, click: () => applySettings({ displayId: d.id }),
-      })),
-    });
+  const feed = { label: 'Feed', submenu: [
+    { label: 'Dinner bowl', click: all('dinner') },
+    { label: 'Water bowl', click: all('water') },
+    { label: 'Drop a treat', click: all('treat') },
+  ] };
+  const play = { label: 'Play', submenu: [
+    { label: 'Toss a ball', click: all('ball') },
+    { label: 'Toy mouse', click: all('mouse') },
+    { label: 'Laser dot', click: all('laser') },
+    { label: 'Feather wand (follows your cursor)', click: all('feather') },
+    { label: 'Zoomies! (both cats)', click: all('zoomies') },
+    { label: 'Cardboard box', click: all('box') },
+    { label: 'Scratching post', click: all('scratch') },
+    { label: 'Treat-catching game (30s)', click: all('game') },
+  ] };
+  const hideShow = { label: settings.visible ? 'Hide cats  (Ctrl/Cmd+Alt+P)' : 'Show cats  (Ctrl/Cmd+Alt+P)', click: toggleVisible };
+  if (catId) {
+    tpl.push(
+      { label: nameOf(catId), enabled: false },
+      ...catActions(catId),
+      { type: 'separator' },
+      { label: 'All cats', submenu: catActions(null) },
+      feed, play,
+      { label: 'Put the toys away', click: all('removeball') },
+      { type: 'separator' },
+      { label: 'Settings…', click: () => openSettings() },
+      hideShow,
+      { label: 'Quit', click: () => app.quit() },
+    );
+  } else {
+    tpl.push(
+      { label: 'Carol & Mina', enabled: false },
+      ...settings.profiles.filter(p => p.enabled).map(p => (
+        { label: `Care card: ${p.name}`, click: () => sendCmd({ cmd: 'action', cat: p.uid, action: 'card' }) })),
+      { label: 'Add a cat…', click: () => openSettings('add') },
+      { type: 'separator' },
+      feed, play,
+      { label: 'Put the toys away', click: all('removeball') },
+      { type: 'separator' },
+      { label: 'Settings…', click: () => openSettings() },
+      hideShow,
+      ...(updateInfo ? [{ label: `⬆ Update available: v${updateInfo.version}`, click: () => shell.openExternal(updateInfo.url) }] : []),
+      { label: 'Check for updates', click: () => checkForUpdates() },
+      { label: 'Version ' + app.getVersion(), enabled: false },
+      { label: 'Quit', click: () => app.quit() },
+    );
   }
-  tpl.push(
-    { type: 'separator' },
-    { label: 'Start automatically when I log in', type: 'checkbox', checked: !!settings.autostart, click: m => applySettings({ autostart: m.checked }) },
-    { label: settings.visible ? 'Hide cats  (Ctrl/Cmd+Alt+P)' : 'Show cats  (Ctrl/Cmd+Alt+P)', click: toggleVisible },
-    ...(updateInfo ? [{ label: `⬆ Update available: v${updateInfo.version}`, click: () => shell.openExternal(updateInfo.url) }] : []),
-    { label: 'Check for updates', click: () => checkForUpdates() },
-    { label: 'Version ' + app.getVersion(), enabled: false },
-    { label: 'Quit', click: () => app.quit() },
-  );
   return Menu.buildFromTemplate(trMenu(tpl));
 }
 
@@ -504,18 +569,38 @@ ipcMain.on('context-menu', (_e, catId) => {
   buildMenu(catId).popup({ window: win });
 });
 ipcMain.on('quit', () => app.quit());
+ipcMain.on('open-settings', (_e, section) => openSettings(typeof section === 'string' ? section : null));
 ipcMain.on('settings-patch', (_e, patch) => {
-  if (!patch || typeof patch !== 'object') return;
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return;
   const clean = {};
-  if (patch.names && typeof patch.names === 'object') {
-    clean.names = { ...settings.names };
-    for (const id of ['carol', 'mina']) {
-      const v = patch.names[id];
-      if (typeof v === 'string' && v.trim()) clean.names[id] = v.trim().slice(0, 16);
+  // Profiles first: names below may then rename within the new list.
+  if ('profiles' in patch) {
+    const profiles = sanitizeProfiles(patch.profiles);
+    if (profiles) clean.profiles = profiles;
+  }
+  if (patch.names && typeof patch.names === 'object' && !Array.isArray(patch.names)) {
+    const profiles = (clean.profiles || settings.profiles).map(p => ({ ...p }));
+    let changed = false;
+    for (const p of profiles) {
+      const v = patch.names[p.uid];
+      if (typeof v === 'string' && v.trim()) { p.name = v.trim().slice(0, 16); changed = true; }
     }
+    if (changed) clean.profiles = profiles;
   }
   if (Array.isArray(patch.phrases)) {
     clean.phrases = patch.phrases.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 40)).slice(0, 20);
+  }
+  if ([0.75, 1, 1.5, 2].includes(patch.size)) clean.size = patch.size;
+  if (['often', 'sometimes', 'never'].includes(patch.chase)) clean.chase = patch.chase;
+  if (['off', 'quiet', 'normal'].includes(patch.sound)) clean.sound = patch.sound;
+  if (['en', 'ro', 'es', 'fr', 'de'].includes(patch.lang)) clean.lang = patch.lang;
+  if (['off', 'night', 'work'].includes(patch.quiet)) clean.quiet = patch.quiet;
+  if (['none', 'bow', 'collar', 'hat', 'holiday'].includes(patch.accessory)) clean.accessory = patch.accessory;
+  if (typeof patch.battery === 'boolean') clean.battery = patch.battery;
+  if (typeof patch.autostart === 'boolean') clean.autostart = patch.autostart;
+  if ('displayId' in patch) {
+    if (patch.displayId === null) clean.displayId = null;
+    else if (typeof patch.displayId === 'number' && screen.getAllDisplays().some(d => d.id === patch.displayId)) clean.displayId = patch.displayId;
   }
   if (Object.keys(clean).length) applySettings(clean);
 });
