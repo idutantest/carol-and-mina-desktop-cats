@@ -2021,11 +2021,15 @@ api.onInit(d => { L = d.layout; S = d.settings; if (d.version) APP_VERSION = d.v
 api.onCmd(m => {
   if (m.cmd === 'action') doAction(m.cat, m.action);
   if (m.cmd === 'update-available') {
-    const cat = world.cats.find(c => !c.sleeping) || world.cats[0];
+    const awake = world.cats.filter(c => !c.sleeping);
+    const cat = awake[0] || world.cats[0];
+    const cat2 = awake.find(c => c !== cat) || world.cats.find(c => c !== cat);
     const msg = { en: `⬆ New version v${m.version} is out!`, ro: `⬆ A apărut versiunea v${m.version}!`,
       es: `⬆ ¡Nueva versión v${m.version}!`, fr: `⬆ Nouvelle version v${m.version} !`, de: `⬆ Neue Version v${m.version}!` }[S.lang] || `⬆ New version v${m.version} is out!`;
     const hint = { en: 'Menu → ⬆ Update', ro: 'Meniu → ⬆ Actualizare', es: 'Menú → ⬆ Actualizar', fr: 'Menu → ⬆ Mettre à jour', de: 'Menü → ⬆ Update' }[S.lang] || 'Menu → ⬆ Update';
-    if (cat) say(cat, msg + ' ' + hint, 30, true); // sticky: play chatter cannot overwrite it
+    // Sticky bubbles: one cat announces the version, the other where to update.
+    if (cat && cat2) { say(cat, msg, 30, true); say(cat2, hint, 30, true); }
+    else if (cat) say(cat, msg + ' ' + hint, 30, true);
   }
 });
 window.addEventListener('keydown', e => { if (e.key === 'Escape') closeCard(); });
