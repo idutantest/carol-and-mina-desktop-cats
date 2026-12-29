@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.2
 
 - **Upgrade takeover** — launching a newer build while an older one is
   running now closes the old instance automatically (found via pid file or
