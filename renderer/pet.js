@@ -508,6 +508,13 @@ class Cat {
     yield* this.comeDown();
   }
   *sleepOn(sec) {
+    // Never sleep on top of another sleeping cat: shuffle to a free spot.
+    const other = world.cats.find(c => c !== this && c.sleeping && Math.abs(c.y - this.y) < 40 && Math.abs(c.x - this.x) < 115 * this.s);
+    if (other && !this.held) {
+      const side = this.x <= other.x ? -1 : 1;
+      const tx = clamp(other.x + side * 125 * this.s, minX(), maxX());
+      if (Math.abs(tx - this.x) > 8) { yield* this.walkTo(tx, 90); yield* this.stopRun(); }
+    }
     journalBump('naps');
     this.sleeping = true;
     this.setAnim('idle', [1], 1, true); yield* this.wait(1.4); // eyes droop
@@ -910,7 +917,7 @@ class Cat {
   }
   *cuddleNap(o) {
     if (!this.canPlayWith(o)) return; this.act = 'snuggling up to ' + o.name;
-    yield* this.approach(o, 70); if (!this.canPlayWith(o)) return;
+    yield* this.approach(o, 118); if (!this.canPlayWith(o)) return; // side by side, not on top
     const me = this; const dur = 40 + (100 - Math.min(this.st.energy, o.st.energy)) * 2.2;
     o.interrupt(function* () { this.setDir(sgn(me.x - this.x) || this.dir); yield* this.sleepOn(dur + rnd(-5, 5)); }, 1);
     this.setDir(sgn(o.x - this.x) || this.dir); addParticle('heart', (this.x + o.x) / 2, this.y - this.h * 0.7);

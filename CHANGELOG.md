@@ -5,6 +5,8 @@
 - Diagnostic log (`app.log` in the app data folder): start line, per-minute
   heartbeat with each cat's position/activity, renderer errors. New
   "Open logs folder" item in the app menu.
+- Sleeping cats no longer lie on top of each other: cuddle naps are side
+  by side, and a cat shuffles to a free spot before sleeping.
 - The update notice is now sticky for 30 minutes and cannot be overwritten
   by play chatter: one cat announces the new version, the other says where
   to update (Menu → ⬆ Update).
