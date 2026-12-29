@@ -2028,8 +2028,8 @@ api.onCmd(m => {
       es: `⬆ ¡Nueva versión v${m.version}!`, fr: `⬆ Nouvelle version v${m.version} !`, de: `⬆ Neue Version v${m.version}!` }[S.lang] || `⬆ New version v${m.version} is out!`;
     const hint = { en: 'Menu → ⬆ Update', ro: 'Meniu → ⬆ Actualizare', es: 'Menú → ⬆ Actualizar', fr: 'Menu → ⬆ Mettre à jour', de: 'Menü → ⬆ Update' }[S.lang] || 'Menu → ⬆ Update';
     // Sticky bubbles: one cat announces the version, the other where to update.
-    if (cat && cat2) { say(cat, msg, 30, true); say(cat2, hint, 30, true); }
-    else if (cat) say(cat, msg + ' ' + hint, 30, true);
+    if (cat && cat2) { say(cat, msg, 1800, true); say(cat2, hint, 1800, true); }
+    else if (cat) say(cat, msg + ' ' + hint, 1800, true);
   }
 });
 window.addEventListener('keydown', e => { if (e.key === 'Escape') closeCard(); });

@@ -23,7 +23,7 @@ Install steps per platform are at the bottom of this README
 ## What's new in 3.1.1
 
 Diagnostic log (`app.log`) with per-minute heartbeat and an "Open logs
-folder" menu item; the update notice stays fixed for 30 seconds — one cat
+folder" menu item; the update notice stays fixed for 30 minutes — one cat
 announces the new version, the other says where to update.
 
 ## What's new in 3.1
