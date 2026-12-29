@@ -29,8 +29,12 @@ the window only becomes clickable while your mouse is directly over a cat.
   started by you or by the cats themselves.
 * **Listen** — real cat recordings (meows, mews, trills, purrs, hisses, yowls) with
   Off / Quiet / Normal volume; each cat has her own voice, panned to her side of the screen.
+* **Start automatically with your computer** — optionally configure the app to launch
+  itself at startup/login, so Carol and Mina are already on your desktop when you sign in
+  (right-click the tray/menu-bar icon → *Start automatically when I log in*; works on
+  Windows and macOS, both for the built app and when running from source).
 * **Make it yours** — cat size, which cats show, cursor-chase frequency, which display
-  they live on, start at login, and hide/show anywhere with **Ctrl+Alt+P** (Cmd+Alt+P on Mac).
+  they live on, and hide/show anywhere with **Ctrl+Alt+P** (Cmd+Alt+P on Mac).
 
 ## Run it
 Needs [Node.js](https://nodejs.org) (LTS) once.
