@@ -161,7 +161,10 @@ Cats rest on the top edge of the taskbar / Dock (the work-area edge), nap there,
 ## Prebuilt apps (if you downloaded them)
 Download from the [Releases page](https://github.com/ionutmariusdutan/carol-and-mina-desktop-cats/releases/latest).
 * **Windows:** download the portable `.exe` and double-click it — nothing to install
-  (SmartScreen: More info → Run anyway; it is unsigned).
+  (it is unsigned, so Windows warns twice: when downloading in Edge/Chrome —
+  *"isn't commonly downloaded"* → click **…** next to the download → **Keep**, then in the
+  SmartScreen dialog open the **Delete** dropdown → **Keep anyway**; and when opening it —
+  SmartScreen: **More info → Run anyway**).
 * **macOS:** unzip the arm64 (Apple Silicon) or x64 (Intel) zip. These were built on Linux so they are not code-signed. In Terminal run:
   `xattr -cr "Carol and Mina.app" && codesign --force --deep --sign - "Carol and Mina.app"` then open it.
   On first run macOS may still block it: open **Settings → Privacy & Security**, scroll all the way down
