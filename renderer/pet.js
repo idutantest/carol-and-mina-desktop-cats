@@ -10,6 +10,7 @@ const META = window.PET_META;
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 
+let APP_VERSION = '';
 let L = { w: innerWidth, h: innerHeight, wa: { x: 0, y: 0, w: innerWidth, h: innerHeight }, dpr: 1 };
 let S = { cats: ['carol', 'mina'], size: 1, chase: 'sometimes', battery: true, sound: 'quiet', lang: 'en', quiet: 'off', accessory: 'none', names: { carol: 'Carol', mina: 'Mina' }, phrases: [] };
 const cursor = { x: -9999, y: -9999, px: -9999, py: -9999, speed: 0, still: 0, inside: false };
@@ -102,7 +103,7 @@ const RO = {
   'Close': 'Închide',
   'Cardboard box': 'Cutie de carton', 'Scratching post': 'Stâlp de zgâriat', 'Treat game (30s)': 'Joc delicii (30s)',
   'in the box': 'în cutie', 'scratching': 'își ascute ghearele', 'playing the treat game': 'joacă jocul deliciilor',
-  'quiet hours': 'ore de liniște', 'Today': 'Azi', 'zoomies': 'fugi nebune', 'naps': 'somnuri', 'pets': 'mângâieri',
+  'quiet hours': 'ore de liniște', 'Today': 'Azi', 'Version': 'Versiunea', 'zoomies': 'fugi nebune', 'naps': 'somnuri', 'pets': 'mângâieri',
   'treats caught': 'delicii prinse', 'games': 'jocuri', 'best score': 'scor maxim',
   'Name': 'Nume', 'Save name': 'Salvează numele', 'Your phrase': 'Fraza ta', 'Add phrase': 'Adaugă fraza', 'Clear phrases': 'Șterge frazele',
   'Favourite toy': 'Jucăria preferată', 'Living on your desktop for': 'Locuiește pe desktopul tău de', 'day': 'zi', 'days': 'zile',
@@ -1648,6 +1649,7 @@ function renderCard() {
       <div class="frm"><label>${esc(tr('Name'))}</label><input id="nm-in" maxlength="16" value="${esc(c.name)}"><button data-a="save-name">${esc(tr('Save name'))}</button></div>
       <div class="frm"><label>${esc(tr('Your phrase'))}</label><input id="ph-in" maxlength="40" placeholder="mrrp!"><button data-a="add-phrase">${esc(tr('Add phrase'))}</button></div>
       ${(S.phrases && S.phrases.length) ? `<p class="phl">${S.phrases.map(x => '“' + esc(x) + '”').join(' · ')}</p><button data-a="clear-phrases" class="clr">${esc(tr('Clear phrases'))}</button>` : ''}
+      ${APP_VERSION ? `<p class="ver">Carol &amp; Mina v${esc(APP_VERSION)}</p>` : ''}
       </div>`;
   } else {
     body = '<div class="grid">' + TABS[card.tab].map(([ic, l, a]) => `<button data-a="${a}"><span class="ic">${ic}</span>${esc(tr(l))}</button>`).join('') + '</div>';
@@ -1786,7 +1788,7 @@ function quietTransition() {
   wasQuiet = q;
 }
 api.onSettings(s => { const sizeChanged = s.size !== S.size, langChanged = s.lang !== S.lang; S = s; if (langChanged && card.cat) renderCard(); if (sizeChanged) world.cats.forEach(c => { c.y = c.perched ? c.y : floorY(); }); syncCats(); quietTransition(); });
-api.onInit(d => { L = d.layout; S = d.settings; resize(); syncCats(); });
+api.onInit(d => { L = d.layout; S = d.settings; if (d.version) APP_VERSION = d.version; resize(); syncCats(); });
 api.onCmd(m => { if (m.cmd === 'action') doAction(m.cat, m.action); });
 window.addEventListener('keydown', e => { if (e.key === 'Escape') closeCard(); });
 

@@ -138,7 +138,7 @@ function createWindow() {
 
 function sendInit() {
   if (!win) return;
-  win.webContents.send('init', { layout: layoutFor(curDisplay), settings });
+  win.webContents.send('init', { layout: layoutFor(curDisplay), settings, version: app.getVersion() });
 }
 
 function repositionWindow() {
@@ -321,6 +321,7 @@ function trMenu(items, parent) {
       else if (l.startsWith('Display ')) l = pre[1] + l.slice(8);
       else if (l.startsWith('Hide cats')) l = pre[2];
       else if (l.startsWith('Show cats')) l = pre[3];
+      else if (l.startsWith('Version ')) l = ({ ro: 'Versiunea ', es: 'Versión ', fr: 'Version ', de: 'Version ' }[settings.lang] || 'Version ') + l.slice(8);
       o.label = l;
     }
     if (Array.isArray(o.submenu)) o.submenu = trMenu(o.submenu, it.label);
@@ -409,6 +410,7 @@ function buildMenu(catId) {
     { label: settings.visible ? 'Hide cats  (Ctrl/Cmd+Alt+P)' : 'Show cats  (Ctrl/Cmd+Alt+P)', click: toggleVisible },
     ...(updateInfo ? [{ label: `⬆ Update available: v${updateInfo.version}`, click: () => shell.openExternal(updateInfo.url) }] : []),
     { label: 'Check for updates', click: () => checkForUpdates() },
+    { label: 'Version ' + app.getVersion(), enabled: false },
     { label: 'Quit', click: () => app.quit() },
   );
   return Menu.buildFromTemplate(trMenu(tpl));
@@ -427,7 +429,7 @@ function createTray() {
   let img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
   img = img.resize({ width: isMac ? 18 : 16, height: isMac ? 18 : 16 });
   tray = new Tray(img);
-  tray.setToolTip('Carol & Mina');
+  tray.setToolTip('Carol & Mina v' + app.getVersion());
   rebuildTray();
   if (isWin) tray.on('click', () => tray.popUpContextMenu());
 }

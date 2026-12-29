@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Version info** — the installed version now shows in the tray/menu-bar
+  tooltip on hover, as a "Version x.y.z" item in the app menu, and at the
+  bottom of the care card's *Me* tab.
+
 ## 2.0.0
 
 - **Update check** — the app checks GitHub Releases at startup (and from the menu,
