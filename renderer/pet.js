@@ -372,6 +372,10 @@ class Cat {
     return this.flip;
   }
   setDir(d) { this.dir = d; this.flip = d < 0; }
+  // Face another cat for play: the front-facing play sprites raise the paw on
+  // the side opposite the facing direction, so mirror them the other way round
+  // or the pair looks back-to-back with paws pointing outwards.
+  faceForPlay(o) { this.dir = sgn(o.x - this.x); this.flip = this.dir > 0; }
   // ---- script runner ----
   run(gen, prio = 1) { this.endScript(); this.script = gen; this.prio = prio; this.grounded = false; this.act = ''; }
   endScript() { // close the old script so its cleanup (finally) runs, e.g. to free a borrowed buddy
@@ -806,12 +810,12 @@ class Cat {
   *playFight(o) {
     if (!this.canPlayWith(o)) return; this.act = 'play-fighting with ' + o.name;
     yield* this.approach(o, 95); if (!this.canPlayWith(o)) return;
-    this.borrow(o); o.act = 'play-fighting with ' + this.name; o.setDir(sgn(this.x - o.x) || -this.dir);
+    this.borrow(o); o.act = 'play-fighting with ' + this.name; this.faceForPlay(o); o.faceForPlay(this);
     say(this, pick(['rawr!', 'grrr', 'en garde!'])); if (Math.random() < 0.5) setTimeout(() => sound(o, 'growl'), 900);
     try {
       for (let round = 0, n = 3 + Math.floor(rnd(0, 3)); round < n && this.stillMine(o); round++) {
         const [a, b] = round % 2 ? [o, this] : [this, o]; // take turns pouncing
-        a.setDir(sgn(b.x - a.x) || a.dir); b.setDir(-a.dir);
+        a.faceForPlay(b); b.faceForPlay(a);
         a.setAnim('jump', [0], 1, true); b.setAnim('play', [1, 2, 3, 2], 9, true);
         let t = 0; while (t < 0.35) { yield; t += this.dt; if (!this.stillMine(o)) return; }
         // pounce: arc onto the other cat and bounce back
@@ -820,7 +824,7 @@ class Cat {
         a.y = floorY(); spawnDust((a.x + b.x) / 2, floorY(), a.s);
         // tussle: both swat for a moment
         a.setAnim('play', [1, 2, 3, 4, 3, 2], 10, true); b.setAnim('play', [2, 3, 1, 4, 2, 3], 10, true);
-        t = 0; while (t < 0.9) { yield; t += this.dt; if (!this.stillMine(o)) return; if (Math.random() < 0.08) addParticle('spark', (a.x + b.x) / 2 + rnd(-20, 20), floorY() - rnd(30, 70) * a.s); }
+        t = 0; while (t < 0.9) { a.faceForPlay(b); b.faceForPlay(a); yield; t += this.dt; if (!this.stillMine(o)) return; if (Math.random() < 0.08) addParticle('spark', (a.x + b.x) / 2 + rnd(-20, 20), floorY() - rnd(30, 70) * a.s); }
         // hop apart
         const back = clamp(a.x - a.dir * 70 * a.s, minX(), maxX()); u = 0; const xs = a.x;
         while (u < 1) { u += this.dt / 0.3; const k = Math.min(1, u); a.x = xs + (back - xs) * k; a.y = floorY() - Math.sin(k * Math.PI) * 25 * a.s; a.setAnim('jump', [3], 1, true); yield; }
@@ -870,7 +874,7 @@ class Cat {
   *groomBuddy(o) {
     if (!this.canPlayWith(o)) return; this.act = 'grooming ' + o.name;
     yield* this.approach(o, 62); if (!this.canPlayWith(o)) return;
-    this.borrow(o); o.act = 'getting groomed by ' + this.name; o.setDir(sgn(this.x - o.x) || -this.dir);
+    this.borrow(o); o.act = 'getting groomed by ' + this.name; this.faceForPlay(o); o.faceForPlay(this);
     try {
       o.setAnim('idle', [0, 1, 2, 1], 1.5, true);
       let t = 0, h = 0;
