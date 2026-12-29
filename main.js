@@ -2,7 +2,7 @@
 // One transparent, click-through, always-on-top window covers the chosen display.
 // The renderer draws the cats on a canvas and only makes the window clickable
 // while the mouse is actually over a cat, so it never gets in your way.
-const { app, BrowserWindow, Tray, Menu, screen, ipcMain, nativeImage, globalShortcut, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, screen, ipcMain, nativeImage, globalShortcut, shell, dialog } = require('electron');
 const https = require('https');
 const path = require('path');
 const fs = require('fs');
@@ -362,6 +362,24 @@ function applySettings(patch) {
   rebuildTray();
 }
 
+async function removeCat(uid) {
+  const list = settings.profiles || [];
+  if (list.length <= 1) return;
+  const prof = list.find(p => p.uid === uid); if (!prof) return;
+  const ro = settings.lang === 'ro';
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    buttons: ro ? ['Scoate pisica', 'Anulează'] : ['Remove cat', 'Cancel'],
+    defaultId: 1, cancelId: 1,
+    message: ro ? `O scoți pe ${prof.name} dintre pisicile de pe desktop?` : `Remove ${prof.name} from your desktop cats?`,
+    detail: ro ? 'Profilul ei va fi șters. O poți adăuga din nou oricând din Setări.' : 'Her profile will be deleted. You can add her again anytime from Settings.',
+  });
+  if (response !== 0) return;
+  let profiles = list.filter(p => p.uid !== uid);
+  if (!profiles.some(p => p.enabled) && profiles[0]) profiles[0] = { ...profiles[0], enabled: true };
+  applySettings({ profiles });
+}
+
 function catActions(id) {
   const t = id || 'all';
   return [
@@ -406,7 +424,7 @@ const MENU_RO = {
   'Quiet hours': 'Ore de liniște', 'Night (22:00-08:00)': 'Noaptea (22:00-08:00)', 'Work hours (09:00-17:00)': 'Program de lucru (09:00-17:00)',
   'Accessories': 'Accesorii', 'None': 'Niciunul', 'Bow': 'Fundiță', 'Collar with bell': 'Zgardă cu clopoțel', 'Hat': 'Pălărie', 'Holiday (auto)': 'Sărbători (automat)',
   'Check for updates': 'Verifică actualizări',
-  'Settings…': 'Setări…', 'Add a cat…': 'Adaugă o pisică…', 'All cats': 'Toate pisicile',
+  'Settings…': 'Setări…', 'Add a cat…': 'Adaugă o pisică…', 'All cats': 'Toate pisicile', 'Remove this cat…': 'Scoate această pisică…',
 };
 const MENU_ES = {
   'Open care card': 'Abrir ficha', 'Pet / give love': 'Acariciar', 'Come here (to my cursor)': 'Ven aquí (a mi cursor)', 'Follow me around': 'Sígueme',
@@ -424,7 +442,7 @@ const MENU_ES = {
   'Accessories': 'Accesorios', 'None': 'Ninguno', 'Bow': 'Lazo', 'Collar with bell': 'Collar con cascabel', 'Hat': 'Sombrero', 'Holiday (auto)': 'Fiestas (auto)',
   'Show energy battery': 'Mostrar batería de energía', 'Display': 'Pantalla', 'Start automatically when I log in': 'Iniciar al iniciar sesión',
   'Check for updates': 'Buscar actualizaciones', 'Quit': 'Salir',
-  'Settings…': 'Ajustes…', 'Add a cat…': 'Añadir una gata…', 'All cats': 'Todas las gatas',
+  'Settings…': 'Ajustes…', 'Add a cat…': 'Añadir una gata…', 'All cats': 'Todas las gatas', 'Remove this cat…': 'Quitar esta gata…',
 };
 const MENU_FR = {
   'Open care card': 'Ouvrir la fiche', 'Pet / give love': 'Caresser', 'Come here (to my cursor)': 'Viens ici (vers mon curseur)', 'Follow me around': 'Suis-moi',
@@ -442,7 +460,7 @@ const MENU_FR = {
   'Accessories': 'Accessoires', 'None': 'Aucun', 'Bow': 'Nœud', 'Collar with bell': 'Collier à clochette', 'Hat': 'Chapeau', 'Holiday (auto)': 'Fêtes (auto)',
   'Show energy battery': "Afficher la batterie d'énergie", 'Display': 'Écran', 'Start automatically when I log in': "Démarrer à l'ouverture de session",
   'Check for updates': 'Vérifier les mises à jour', 'Quit': 'Quitter',
-  'Settings…': 'Réglages…', 'Add a cat…': 'Ajouter une chatte…', 'All cats': 'Toutes les chattes',
+  'Settings…': 'Réglages…', 'Add a cat…': 'Ajouter une chatte…', 'All cats': 'Toutes les chattes', 'Remove this cat…': 'Retirer cette chatte…',
 };
 const MENU_DE = {
   'Open care card': 'Pflegekarte öffnen', 'Pet / give love': 'Streicheln', 'Come here (to my cursor)': 'Komm her (zu meinem Cursor)', 'Follow me around': 'Folge mir',
@@ -460,7 +478,7 @@ const MENU_DE = {
   'Accessories': 'Accessoires', 'None': 'Keine', 'Bow': 'Schleife', 'Collar with bell': 'Halsband mit Glöckchen', 'Hat': 'Hut', 'Holiday (auto)': 'Feiertage (auto)',
   'Show energy battery': 'Energiebatterie anzeigen', 'Display': 'Bildschirm', 'Start automatically when I log in': 'Automatisch bei Anmeldung starten',
   'Check for updates': 'Nach Updates suchen', 'Quit': 'Beenden',
-  'Settings…': 'Einstellungen…', 'Add a cat…': 'Katze hinzufügen…', 'All cats': 'Alle Katzen',
+  'Settings…': 'Einstellungen…', 'Add a cat…': 'Katze hinzufügen…', 'All cats': 'Alle Katzen', 'Remove this cat…': 'Diese Katze entfernen…',
 };
 const MENUS = { ro: MENU_RO, es: MENU_ES, fr: MENU_FR, de: MENU_DE };
 function trMenu(items, parent) {
@@ -510,6 +528,7 @@ function buildMenu(catId) {
     tpl.push(
       { label: nameOf(catId), enabled: false },
       ...catActions(catId),
+      ...((settings.profiles || []).length > 1 ? [{ type: 'separator' }, { label: 'Remove this cat…', click: () => removeCat(catId) }] : []),
       { type: 'separator' },
       { label: 'All cats', submenu: catActions(null) },
       feed, play,

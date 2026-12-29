@@ -22,7 +22,7 @@ Install steps per platform are at the bottom of this README
 
 ## What's new in 3.1
 
-- Carol and Mina are labelled by their breed — **Persian** — with Persian details in their bios. Eating and drinking look more realistic: head dipped to the bowl, lapping/chewing bobs, droplets and crumbs, pauses to look around. Treats look like real baked biscuits (fish, star, heart). / Carol și Mina sunt etichetați după rasă — **persani** — cu detalii despre rasă în biografii. Mâncatul și băutul arată mai realist: cap aplecat spre castron, mișcări de lins/mestecat, picături și firimituri, pauze de privit în jur. Deliciile arată ca biscuiți adevărați (pește, stea, inimă).
+- Carol and Mina are labelled by their breed — **Persian** — with Persian details in their bios. Eating and drinking look more realistic: head dipped to the bowl, lapping/chewing bobs, droplets and crumbs, pauses to look around. Treats look like real baked biscuits (fish, star, heart). Right-click a cat to remove her quickly. / Carol și Mina sunt etichetați după rasă — **persani** — cu detalii despre rasă în biografii. Mâncatul și băutul arată mai realist: cap aplecat spre castron, mișcări de lins/mestecat, picături și firimituri, pauze de privit în jur. Deliciile arată ca biscuiți adevărați (pește, stea, inimă). Click dreapta pe o pisică pentru a o scoate rapid.
 
 ## What's new in 3.0
 
