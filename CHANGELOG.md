@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Upgrade takeover** — launching a newer build while an older one is
+  running now closes the old instance automatically (found via pid file or
+  process name) and keeps the profile: settings, cat names, disabled cats,
+  autostart and care stats are preserved.
+
 ## 2.0.1
 
 - **Version info** — the installed version now shows in the tray/menu-bar

@@ -10,8 +10,62 @@ const fs = require('fs');
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
 
-if (!app.requestSingleInstanceLock()) { app.quit(); }
 app.setAppUserModelId('com.carolandmina.deskpets');
+
+// ---------- replace a previously running instance ----------
+// Launching a newer build while an older one is running should take over:
+// close the old process, keep the profile. Settings, names, autostart and
+// care stats live in userData (keyed by app name, not by exe path/version),
+// so nothing is lost when the old instance exits.
+const { execFileSync } = require('child_process');
+const pidFile = () => path.join(app.getPath('userData'), 'instance.pid');
+function sleepSync(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
+function previousPids() {
+  const pids = new Set();
+  try {
+    const pid = parseInt(fs.readFileSync(pidFile(), 'utf8'), 10);
+    if (pid && pid !== process.pid) { process.kill(pid, 0); pids.add(pid); }
+  } catch (e) { /* no live pid recorded */ }
+  // Older builds (<= 2.0.1) wrote no pid file: find them by process name.
+  try {
+    if (isWin) {
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-Command',
+        "Get-Process | Where-Object { $_.ProcessName -like 'Carol and Mina*' -or $_.ProcessName -like 'Carol.and.Mina*' } | Select-Object -ExpandProperty Id"],
+        { encoding: 'utf8', timeout: 8000, windowsHide: true });
+      out.split(/\s+/).forEach(x => { const pid = parseInt(x, 10); if (pid) pids.add(pid); });
+    } else {
+      const out = execFileSync('pgrep', ['-f', 'Carol and Mina(\\.app|\\.exe|-)'], { encoding: 'utf8', timeout: 5000 });
+      out.split(/\s+/).forEach(x => { const pid = parseInt(x, 10); if (pid) pids.add(pid); });
+    }
+  } catch (e) { /* none found */ }
+  // Never kill ourselves or our ancestors (portable launcher, parent shell
+  // whose command line may mention the app name).
+  let anc = process.pid;
+  for (let i = 0; i < 12 && anc > 1; i++) {
+    pids.delete(anc);
+    try {
+      const stat = fs.readFileSync('/proc/' + anc + '/stat', 'utf8');
+      anc = parseInt(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1], 10);
+    } catch (e) { anc = process.ppid; pids.delete(anc); break; }
+  }
+  pids.delete(process.ppid);
+  return [...pids];
+}
+function replacePreviousInstance() {
+  const old = previousPids();
+  if (!old.length) return;
+  for (const pid of old) { try { process.kill(pid, 'SIGTERM'); } catch (e) { /* already gone */ } }
+  // Give the old instance a moment to exit and release the single-instance
+  // lock, then force-kill any survivor.
+  for (let i = 0; i < 20; i++) {
+    const alive = old.filter(pid => { try { process.kill(pid, 0); return true; } catch (e) { return false; } });
+    if (!alive.length) break;
+    if (i === 12) alive.forEach(pid => { try { process.kill(pid, 'SIGKILL'); } catch (e) { /* ignore */ } });
+    sleepSync(100);
+  }
+}
+replacePreviousInstance();
+if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 const DEFAULTS = {
   cats: ['carol', 'mina'],
@@ -468,6 +522,7 @@ ipcMain.on('set-focusable', (_e, v) => {
 
 // ---------- lifecycle ----------
 app.whenReady().then(() => {
+  try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); fs.writeFileSync(pidFile(), String(process.pid)); } catch (e) { /* ignore */ }
   if (isMac && app.dock) app.dock.hide();
   loadSettings();
   createWindow();
@@ -480,4 +535,7 @@ app.whenReady().then(() => {
 });
 app.on('second-instance', () => { if (win) { settings.visible = true; win.showInactive(); } });
 app.on('window-all-closed', () => { /* keep running in the tray */ });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); clearInterval(pollTimer); clearInterval(topTimer); });
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll(); clearInterval(pollTimer); clearInterval(topTimer);
+  try { if (parseInt(fs.readFileSync(pidFile(), 'utf8'), 10) === process.pid) fs.unlinkSync(pidFile()); } catch (e) { /* ignore */ }
+});
