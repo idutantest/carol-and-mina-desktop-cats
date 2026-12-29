@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('deskpet', {
   onSettingsSection: cb => on('settings-section', cb),
   openSettings: section => ipcRenderer.send('open-settings', section || null),
   setInteractive: v => ipcRenderer.send('set-interactive', !!v),
-  contextMenu: catId => ipcRenderer.send('context-menu', catId),
+  contextMenu: (catId, x, y) => ipcRenderer.send('context-menu', catId, x, y),
   quit: () => ipcRenderer.send('quit'),
   setSettings: patch => ipcRenderer.send('settings-patch', patch),
   setFocusable: v => ipcRenderer.send('set-focusable', !!v),

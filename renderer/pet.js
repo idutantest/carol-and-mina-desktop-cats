@@ -1988,7 +1988,7 @@ window.addEventListener('mouseup', e => {
   pendingToy = null;
 });
 window.addEventListener('blur', () => { if (dragging) { dragging.release(); dragging = null; } pending = null; draggingToy = null; pendingToy = null; });
-window.addEventListener('contextmenu', e => { e.preventDefault(); if (overCard(e.clientX, e.clientY)) return; const c = catAt(e.clientX, e.clientY); api.contextMenu(c ? c.id : null); });
+window.addEventListener('contextmenu', e => { e.preventDefault(); if (overCard(e.clientX, e.clientY)) return; const c = catAt(e.clientX, e.clientY); api.contextMenu(c ? c.id : null, e.clientX, e.clientY); });
 function onClick(c) {
   const now = performance.now(); c.clicks = c.clicks.filter(t => now - t < 2500); c.clicks.push(now);
   if (c.sleeping) { c.sleeping = false; c.interrupt(function* () { for (let i = 0; i < 2; i++) addParticle('heart', this.x + rnd(-15, 15), this.y - this.h * 0.7); yield* this.jumpTo(this.x, floorY(), 34, { crouch: 0.05 }); yield* this.wakeUp(); }, 2); return; }

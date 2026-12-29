@@ -589,9 +589,20 @@ ipcMain.on('set-interactive', (_e, on) => {
   interactive = on;
   if (on) win.setIgnoreMouseEvents(false); else win.setIgnoreMouseEvents(true, { forward: true });
 });
-ipcMain.on('context-menu', (_e, catId) => {
+ipcMain.on('context-menu', (_e, catId, cx, cy) => {
   if (!win || win.isDestroyed()) return;
-  buildMenu(catId).popup({ window: win });
+  const menu = buildMenu(catId);
+  if (typeof cx === 'number' && typeof cy === 'number') {
+    // Open above the cats instead of hugging the taskbar: when the click is in
+    // the lower part of the work area, anchor the menu so it ends above the cat.
+    const b = win.getBounds();
+    const wa = screen.getDisplayMatching(b).workArea;
+    const x = Math.round(b.x + cx);
+    let y = Math.round(b.y + cy);
+    const MENU_H = 640; // approximate height of the cat menu
+    if (y > wa.y + wa.height * 0.45) y = Math.max(wa.y + 8, y - MENU_H - 70);
+    menu.popup({ window: win, x, y });
+  } else menu.popup({ window: win });
 });
 ipcMain.on('quit', () => app.quit());
 ipcMain.on('open-settings', (_e, section) => openSettings(typeof section === 'string' ? section : null));
